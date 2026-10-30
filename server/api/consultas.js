@@ -165,6 +165,55 @@ const agregarSeguimiento = requiere('admin', async ({ res, params, body, usuario
 /** Ventana para que el operador deshaga un registro recien cargado. */
 const MINUTOS_DESHACER = 10;
 
+/**
+ * Cambia el estado de varias consultas de una. Es para corregir en tanda lo
+ * que no se marco en el momento: elegir una por una y abrir el detalle de
+ * cada una no es viable con doscientas.
+ *
+ * `primer_contacto` va aparte a proposito. "Resuelta" y "resuelta en el
+ * momento" no son lo mismo: una consulta que se cerro tres dias despues es
+ * resuelta pero no de primer contacto, y el KPI "Solucionadas" mira ese
+ * campo. Quien corrige dice cual de las dos cosas pasó.
+ */
+const TOPE_TANDA = 500;
+
+const editarVarias = requiere('supervisor', async ({ res, body, usuario }) => {
+  const ids = [...new Set((Array.isArray(body.ids) ? body.ids : [])
+    .map(enteroONull).filter((n) => n))];
+  if (!ids.length) return error(res, 400, 'No elegiste ninguna consulta');
+  if (ids.length > TOPE_TANDA) {
+    return error(res, 400, `Son demasiadas de una vez: el maximo es ${TOPE_TANDA}`);
+  }
+  if (!ESTADOS.has(body.estado)) return error(res, 400, 'Elegi un estado valido');
+
+  const estado = body.estado;
+  const p = partesFecha();
+  const marcas = ids.map(() => '?').join(',');
+
+  // Las que ya estaban en ese estado no se tocan ni generan seguimiento.
+  const previas = await all(
+    `SELECT id, estado FROM consultas WHERE id IN (${marcas}) AND estado <> ?`, [...ids, estado]);
+  if (!previas.length) return json(res, { ok: true, cambiadas: 0, sin_cambios: ids.length });
+
+  const cambiar = previas.map((c) => c.id);
+  const m2 = cambiar.map(() => '?').join(',');
+  const campos = ['estado = ?', 'cerrada_ts = ?', 'cerrada_por = ?'];
+  const args = [estado, estado === 'resuelta' ? p.ts : null, estado === 'resuelta' ? usuario.id : null];
+  if (body.primer_contacto !== undefined) {
+    campos.push('primer_contacto = ?');
+    args.push(body.primer_contacto ? 1 : 0);
+  }
+  await run(`UPDATE consultas SET ${campos.join(', ')} WHERE id IN (${m2})`, [...args, ...cambiar]);
+
+  // Queda asentado de donde vino cada una, en un solo viaje y no en N.
+  const filas = previas.map(() => '(?,?,?,?,?)').join(',');
+  const datos = previas.flatMap((c) => [c.id, p.ts, usuario.id, estado,
+    `Cambio de estado en tanda: ${c.estado} -> ${estado}`]);
+  await run(`INSERT INTO seguimientos (consulta_id, ts, usuario_id, estado, nota) VALUES ${filas}`, datos);
+
+  json(res, { ok: true, cambiadas: cambiar.length, sin_cambios: ids.length - cambiar.length });
+});
+
 const borrar = requiere('operador', async ({ res, params, usuario }) => {
   const id = enteroONull(params.id);
   const c = await get('SELECT id, ts, operador_id FROM consultas WHERE id = ?', [id]);
@@ -198,4 +247,5 @@ const exportar = requiere('admin', async ({ res, query }) => {
   csv(res, `consultas_${f.desde}_a_${f.hasta}.csv`, [cabecera, ...datos]);
 });
 
-module.exports = { listar, ver, crear, editar, agregarSeguimiento, borrar, exportar };
+module.exports = {
+  editarVarias, listar, ver, crear, editar, agregarSeguimiento, borrar, exportar };

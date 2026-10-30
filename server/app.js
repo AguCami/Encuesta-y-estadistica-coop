@@ -46,6 +46,7 @@ const RUTAS = [
   ['GET', '/api/consultas/export', consultas.exportar],
   ['GET', '/api/consultas', consultas.listar],
   ['POST', '/api/consultas', consultas.crear],
+  ['PUT', '/api/consultas', consultas.editarVarias],
   ['GET', '/api/consultas/:id', consultas.ver],
   ['PUT', '/api/consultas/:id', consultas.editar],
   ['DELETE', '/api/consultas/:id', consultas.borrar],
