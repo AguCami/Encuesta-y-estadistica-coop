@@ -1,8 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { all, get, run } = require('../db');
-const { json, error, texto, enteroONull, partesFecha, csv } = require('../util');
+const { all, get, run, cliente } = require('../db');
+const { json, error, texto, enteroONull, enRango, hoy, partesFecha, csv } = require('../util');
 const { filtroConsultas } = require('../filtros');
 const { requiere, esSupervisor } = require('../auth');
 
@@ -214,6 +214,124 @@ const editarVarias = requiere('supervisor', async ({ res, body, usuario }) => {
   json(res, { ok: true, cambiadas: cambiar.length, sin_cambios: ids.length - cambiar.length });
 });
 
+/**
+ * Carga de una vez un día en que no se usó la aplicación y quedó anotado en
+ * papel.
+ *
+ * Atención rápida no sirve para esto a propósito: ahí la fecha y la hora las
+ * pone el servidor, así que no se puede registrar nada con fecha de ayer (si
+ * se pudiera, se podría falsear cuándo se atendió). Acá la fecha la elige un
+ * administrador y cada consulta queda marcada con `manual = 1`, de manera que
+ * lo cargado así se puede borrar entero sin tocar una sola de las que se
+ * registraron en el momento.
+ *
+ * Las consultas se reparten parejo entre la hora de apertura y la de cierre.
+ * De una planilla de papel se sabe cuántas hubo de cada motivo, no a qué hora
+ * fue cada una: dejar ese día plano en el mapa de día y hora es más honesto
+ * que amontonarlas todas en una hora inventada.
+ */
+const TOPE_MANUAL = 1000;
+
+const COLUMNAS_MANUAL = ['ts', 'fecha', 'hora', 'dow', 'puesto', 'canal_id', 'sector_id',
+  'motivo_id', 'estado', 'prioridad', 'primer_contacto', 'cerrada_ts', 'cerrada_por', 'manual'];
+
+// SQLite no acepta más de 999 valores atados por sentencia, así que las filas
+// van de a tandas; todas en un solo viaje, porque contra la base en la nube
+// mil idas y vueltas no entrarían en el tiempo que hay.
+const POR_TANDA = Math.floor(900 / COLUMNAS_MANUAL.length);
+
+const cargarDia = requiere('admin', async ({ res, body, usuario }) => {
+  const fecha = String(body.fecha || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return error(res, 400, 'Elegí la fecha del día que falta');
+  if (fecha > hoy()) return error(res, 400, 'Ese día todavía no pasó');
+  if (fecha < '2015-01-01') return error(res, 400, 'Esa fecha es demasiado vieja');
+
+  if (body.puesto !== 'call_center' && body.puesto !== 'mesa_informes') {
+    return error(res, 400, 'Elegí si ese día atendió el call center o la mesa de informes');
+  }
+  const puesto = body.puesto;
+
+  const canalId = enteroONull(body.canal_id);
+  if (!canalId || !await get('SELECT id FROM canales WHERE id = ?', [canalId])) {
+    return error(res, 400, 'Elegí el canal de contacto');
+  }
+
+  const estadoPedido = ESTADOS.has(body.estado) ? body.estado : 'resuelta';
+  const abre = enRango(body.hora_desde, 0, 23) ?? 8;
+  const cierra = enRango(body.hora_hasta, 0, 23) ?? 16;
+  if (cierra < abre) return error(res, 400, 'La hora de cierre no puede ser anterior a la de apertura');
+
+  // Cuántas de cada motivo. El sector se saca del motivo acá y no se le cree
+  // al navegador, igual que al registrar una consulta de a una.
+  const pedidas = (Array.isArray(body.filas) ? body.filas : [])
+    .map((f) => ({ motivo_id: enteroONull(f.motivo_id), cantidad: enRango(f.cantidad, 1, 999) }))
+    .filter((f) => f.motivo_id && f.cantidad);
+  if (!pedidas.length) return error(res, 400, 'Poné cuántas consultas hubo en al menos un motivo');
+
+  const total = pedidas.reduce((a, f) => a + f.cantidad, 0);
+  if (total > TOPE_MANUAL) {
+    return error(res, 400, `Son ${total} consultas de una vez y el máximo es ${TOPE_MANUAL}`);
+  }
+
+  const motivos = new Map((await all(
+    `SELECT id, sector_id, siempre_resuelta FROM motivos WHERE id IN (${pedidas.map(() => '?').join(',')})`,
+    pedidas.map((f) => f.motivo_id))).map((m) => [m.id, m]));
+  if (pedidas.some((f) => !motivos.get(f.motivo_id))) {
+    return error(res, 400, 'Hay motivos que ya no existen: recargá la pantalla y volvé a intentar');
+  }
+
+  const dow = new Date(`${fecha}T12:00:00Z`).getUTCDay();
+  const franjas = cierra - abre + 1;
+  const valores = [];
+  for (const f of pedidas) {
+    const m = motivos.get(f.motivo_id);
+    // Los motivos que se resuelven siempre en el momento (una boleta, un
+    // estado de cuenta) no admiten otro estado, igual que en el registro normal.
+    const estado = m.siempre_resuelta ? 'resuelta' : estadoPedido;
+    for (let i = 0; i < f.cantidad; i++) {
+      // Repartidas entre apertura y cierre, con los minutos desparramados para
+      // que dos consultas de la misma hora no queden con el mismo instante.
+      const hora = abre + (valores.length % franjas);
+      const minuto = (valores.length * 17) % 60;
+      const ts = `${fecha}T${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}:00`;
+      valores.push([ts, fecha, hora, dow, puesto, canalId, m.sector_id, f.motivo_id,
+        estado, 'normal', estado === 'resuelta' ? 1 : 0,
+        estado === 'resuelta' ? ts : null, estado === 'resuelta' ? usuario.id : null, 1]);
+    }
+  }
+
+  const encabezado = `INSERT INTO consultas (${COLUMNAS_MANUAL.join(', ')}) VALUES `;
+  const hueco = `(${COLUMNAS_MANUAL.map(() => '?').join(',')})`;
+  const tandas = [];
+  for (let i = 0; i < valores.length; i += POR_TANDA) {
+    const t = valores.slice(i, i + POR_TANDA);
+    tandas.push({ sql: encabezado + t.map(() => hueco).join(','), args: t.flat() });
+  }
+  await cliente.batch(tandas, 'write');
+
+  json(res, { ok: true, cargadas: valores.length, fecha, puesto }, 201);
+});
+
+/**
+ * Deshace una carga a mano: borra de ese día solo lo que entró por `cargarDia`
+ * y deja intacto todo lo que se registró en el momento. Es lo que permite
+ * cargar un día sin miedo, porque si quedó mal se borra y se hace de nuevo.
+ */
+const borrarDiaManual = requiere('admin', async ({ res, query }) => {
+  const fecha = String(query.fecha || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return error(res, 400, 'Falta la fecha');
+  const where = ['fecha = ?', 'manual = 1'];
+  const args = [fecha];
+  if (query.puesto === 'call_center' || query.puesto === 'mesa_informes') {
+    where.push('puesto = ?');
+    args.push(query.puesto);
+  }
+  const n = (await get(`SELECT COUNT(*) AS n FROM consultas WHERE ${where.join(' AND ')}`, args)).n;
+  if (!n) return error(res, 404, 'En ese día no hay nada cargado a mano');
+  await run(`DELETE FROM consultas WHERE ${where.join(' AND ')}`, args);
+  json(res, { ok: true, borradas: n });
+});
+
 const borrar = requiere('operador', async ({ res, params, usuario }) => {
   const id = enteroONull(params.id);
   const c = await get('SELECT id, ts, operador_id FROM consultas WHERE id = ?', [id]);
@@ -235,17 +353,21 @@ const borrar = requiere('operador', async ({ res, params, usuario }) => {
 const exportar = requiere('admin', async ({ res, query }) => {
   const f = filtroConsultas(query);
   const filas = await all(`${SELECT_BASE} WHERE ${f.sql} ORDER BY c.ts`, f.params);
+  // "Cargada a mano" va en el CSV a proposito: una consulta de un dia que se
+  // cargo despues desde la planilla de papel cuenta igual que las demas, pero
+  // no se registro en el momento y quien lea el detalle tiene que poder verlo.
   const cabecera = ['ID', 'Fecha', 'Hora', 'Puesto', 'Operador', 'Canal', 'Sector', 'Motivo',
     'Localidad', 'Socio N', 'Socio', 'Contacto', 'Estado', 'Prioridad', 'Primer contacto',
-    'Duracion (min)', 'Reclamo N', 'Observaciones'];
+    'Duracion (min)', 'Reclamo N', 'Cargada a mano', 'Observaciones'];
   const datos = filas.map((c) => [
     c.id, c.fecha, c.ts.slice(11, 16), c.puesto, c.operador || '', c.canal || '', c.sector || '',
     c.motivo || '', c.localidad || '', c.socio_nro, c.socio_nombre, c.contacto, c.estado, c.prioridad,
     c.primer_contacto ? 'Si' : 'No', (c.duracion_seg / 60).toFixed(1).replace('.', ','),
-    c.reclamo_nro, c.observaciones.replace(/\r?\n/g, ' '),
+    c.reclamo_nro, c.manual ? 'Si' : 'No', c.observaciones.replace(/\r?\n/g, ' '),
   ]);
   csv(res, `consultas_${f.desde}_a_${f.hasta}.csv`, [cabecera, ...datos]);
 });
 
 module.exports = {
-  editarVarias, listar, ver, crear, editar, agregarSeguimiento, borrar, exportar };
+  editarVarias, listar, ver, crear, editar, agregarSeguimiento, borrar, exportar,
+  cargarDia, borrarDiaManual };

@@ -436,6 +436,41 @@ th.tilde input, td.tilde input {
   width: auto; margin: 0; cursor: pointer; vertical-align: middle;
 }
 
+/* -------------------------------------------------------- cargar dias */
+/*
+ * El mapa de dias de "Cargar dias que faltan". La fila se tinta apenas, nada
+ * mas que para que el ojo encuentre los huecos sin leer los numeros: un dia
+ * habil en cero es un dia que falta cargar, y un fin de semana en cero es
+ * normal. El color nunca va solo: al lado dice en palabras que le pasa.
+ */
+tr.dia-cero  td { background: color-mix(in srgb, var(--critico) 9%, transparent); }
+tr.dia-flojo td { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+tr.dia-finde td { color: var(--muted); }
+tr.dia-cero  td b, tr.dia-cero  td { font-weight: 600; }
+
+.nota-dia { display: block; color: var(--muted); font-size: .74rem; line-height: 1.2; }
+
+/* La barrita comparativa de cada dia, en la misma celda que la nota. */
+.barrita {
+  display: block; height: .4rem; border-radius: 999px;
+  background: var(--grid); overflow: hidden; min-width: 3rem;
+}
+.barrita i { display: block; height: 100%; background: var(--s1); border-radius: 999px; }
+tr.dia-finde .barrita i { background: var(--axis); }
+
+/* La planilla de carga: un grupo por sector, un renglon por motivo. */
+.grupo-carga {
+  border: 1px solid var(--border); border-radius: var(--radio);
+  padding: .7rem .8rem; background: var(--plane);
+}
+.grupo-carga h3 { margin: 0 0 .5rem; color: var(--ink-2); }
+.renglon-carga {
+  display: flex; align-items: center; gap: .6rem;
+  margin: 0 0 .3rem; font-weight: 500; font-size: .9rem; color: var(--ink);
+}
+.renglon-carga > span { flex: 1; min-width: 0; }
+.renglon-carga input { width: 4.6rem; flex: 0 0 4.6rem; text-align: right; }
+
 /* ------------------------------------------------------------- desahogo */
 /*
  * El boton rojo del final de Atencion rapida. No registra nada: es un numero

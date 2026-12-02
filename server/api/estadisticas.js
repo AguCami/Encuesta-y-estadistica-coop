@@ -1,7 +1,8 @@
 'use strict';
 
 const { all, get } = require('../db');
-const { json, sumarDias, csv, granularidad, inicioPeriodo, siguientePeriodo } = require('../util');
+const { json, sumarDias, csv, granularidad, inicioPeriodo, siguientePeriodo,
+  rangoDesdeQuery } = require('../util');
 const { filtroConsultas, filtroEncuestas } = require('../filtros');
 const { requiere } = require('../auth');
 
@@ -203,6 +204,80 @@ const general = requiere('admin', async ({ res, query }) => {
   });
 });
 
+/**
+ * Qué hay cargado en cada día del período: un renglón por día del calendario
+ * y no solo por los días que tienen consultas.
+ *
+ * Es para encontrar los huecos. Un día en que no se usó la aplicación no deja
+ * ninguna fila, así que en el resto del panel es invisible: no aparece en la
+ * serie, no entra en el mapa de día y hora y tampoco baja los promedios
+ * (miran los días con atención a propósito). Acá sale en cero, con el día de
+ * la semana al lado, que es lo que permite distinguir un sábado normal de un
+ * martes que falta cargar.
+ */
+const TOPE_DIAS = 400;
+
+const dias = requiere('admin', async ({ res, query }) => {
+  const pedido = rangoDesdeQuery(query);
+  // Un rango de años serían miles de renglones para mirar a ojo. Se recorta al
+  // final del período, que es el lado que se está revisando.
+  const recortado = diasEntre(pedido.desde, pedido.hasta) > TOPE_DIAS;
+  const desde = recortado ? sumarDias(pedido.hasta, -(TOPE_DIAS - 1)) : pedido.desde;
+  const hasta = pedido.hasta;
+
+  const filas = await all(`
+    SELECT c.fecha,
+           COUNT(*) AS total,
+           SUM(CASE WHEN c.puesto = 'call_center'   THEN 1 ELSE 0 END) AS call_center,
+           SUM(CASE WHEN c.puesto = 'mesa_informes' THEN 1 ELSE 0 END) AS mesa_informes,
+           SUM(c.manual) AS manual,
+           MIN(c.hora) AS desde_hora,
+           MAX(c.hora) AS hasta_hora
+      FROM consultas c
+     WHERE c.fecha BETWEEN ? AND ?
+     GROUP BY c.fecha`, [desde, hasta]);
+
+  const porFecha = new Map(filas.map((f) => [f.fecha, f]));
+  const salida = [];
+  for (let d = desde; d <= hasta; d = sumarDias(d, 1)) {
+    const f = porFecha.get(d);
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    salida.push({
+      fecha: d,
+      dow,
+      fin_de_semana: dow === 0 || dow === 6,
+      total: f ? f.total : 0,
+      call_center: f ? f.call_center : 0,
+      mesa_informes: f ? f.mesa_informes : 0,
+      manual: f ? f.manual : 0,
+      desde_hora: f ? f.desde_hora : null,
+      hasta_hora: f ? f.hasta_hora : null,
+    });
+  }
+
+  // La referencia para decir "este día está flojo" son los días hábiles que sí
+  // tienen algo cargado. Se usa la mediana y no el promedio: un día suelto con
+  // muchísimas consultas no le corre el punto de comparación a todo el mes.
+  const mediana = (lista) => {
+    if (!lista.length) return null;
+    const o = [...lista].sort((a, b) => a - b);
+    const m = Math.floor(o.length / 2);
+    return o.length % 2 ? o[m] : Math.round((o[m - 1] + o[m]) / 2);
+  };
+  const habiles = salida.filter((d) => !d.fin_de_semana && d.total > 0);
+
+  json(res, {
+    periodo: { desde, hasta, desde_pedido: pedido.desde, recortado, tope: TOPE_DIAS },
+    referencia: {
+      dias_habiles_con_carga: habiles.length,
+      mediana_total: mediana(habiles.map((d) => d.total)),
+      mediana_call_center: mediana(habiles.filter((d) => d.call_center).map((d) => d.call_center)),
+      mediana_mesa_informes: mediana(habiles.filter((d) => d.mesa_informes).map((d) => d.mesa_informes)),
+    },
+    dias: salida,
+  });
+});
+
 /** Detalle de la encuesta de satisfaccion. */
 const encuestas = requiere('admin', async ({ res, query }) => {
   const f = filtroEncuestas(query);
@@ -300,4 +375,4 @@ const exportarResumen = requiere('admin', async ({ res, query }) => {
   ]);
 });
 
-module.exports = { general, encuestas, exportarResumen };
+module.exports = { general, dias, encuestas, exportarResumen };

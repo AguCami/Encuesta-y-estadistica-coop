@@ -142,7 +142,13 @@ CREATE TABLE IF NOT EXISTS consultas (
   reclamo_nro   TEXT NOT NULL DEFAULT '',
   observaciones TEXT NOT NULL DEFAULT '',
   cerrada_ts    TEXT,
-  cerrada_por   INTEGER REFERENCES usuarios(id)
+  cerrada_por   INTEGER REFERENCES usuarios(id),
+  -- 1 = se cargó después, a mano, desde "Cargar días" (un día en que no se
+  -- usó la aplicación y se anotó en papel). Vale igual que cualquier otra
+  -- para la estadística, pero queda distinguible: así una carga equivocada se
+  -- deshace sola, sin riesgo de llevarse por delante lo que sí se registró
+  -- en el momento.
+  manual        INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS ix_consultas_fecha   ON consultas(fecha);
@@ -348,6 +354,7 @@ async function seed() {
 async function migrar() {
   const columnas = [
     ['motivos', 'siempre_resuelta', 'INTEGER NOT NULL DEFAULT 0'],
+    ['consultas', 'manual', 'INTEGER NOT NULL DEFAULT 0'],
   ];
   for (const [tabla, columna, tipo] of columnas) {
     try {
@@ -363,7 +370,7 @@ async function migrar() {
  * una base que ya venía andando (una tabla, una columna, un catálogo que
  * cambia). Mientras coincida, no se toca nada.
  */
-const VERSION = '8';
+const VERSION = '9';
 
 /**
  * Prepara la base una sola vez por proceso.

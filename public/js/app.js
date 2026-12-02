@@ -26,6 +26,7 @@ const PANTALLAS = [
   // administradores. Los operadores registran y consultan información útil.
   { catalogos: true, ruta: '/consultas', texto: 'Consultas', rol: 'admin', modulo: () => import('/js/vistas/consultas.js') },
   { catalogos: true, ruta: '/estadisticas', texto: 'Estadisticas', rol: 'admin', modulo: () => import('/js/vistas/panel.js') },
+  { catalogos: true, ruta: '/carga', texto: 'Cargar dias', rol: 'admin', modulo: () => import('/js/vistas/carga.js') },
   { catalogos: true, ruta: '/administracion', texto: 'Administracion', rol: 'admin', modulo: () => import('/js/vistas/admin.js') },
 ];
 

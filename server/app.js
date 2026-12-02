@@ -47,11 +47,16 @@ const RUTAS = [
   ['GET', '/api/consultas', consultas.listar],
   ['POST', '/api/consultas', consultas.crear],
   ['PUT', '/api/consultas', consultas.editarVarias],
+  // Carga a mano de un día que no se registró. Van antes que /:id porque
+  // tienen la misma cantidad de partes y gana la primera que coincide.
+  ['POST', '/api/consultas/dia', consultas.cargarDia],
+  ['DELETE', '/api/consultas/dia', consultas.borrarDiaManual],
   ['GET', '/api/consultas/:id', consultas.ver],
   ['PUT', '/api/consultas/:id', consultas.editar],
   ['DELETE', '/api/consultas/:id', consultas.borrar],
   ['POST', '/api/consultas/:id/seguimientos', consultas.agregarSeguimiento],
 
+  ['GET', '/api/estadisticas/dias', estadisticas.dias],
   ['GET', '/api/estadisticas/encuestas', estadisticas.encuestas],
   ['GET', '/api/estadisticas/export', estadisticas.exportarResumen],
   ['GET', '/api/estadisticas', estadisticas.general],
