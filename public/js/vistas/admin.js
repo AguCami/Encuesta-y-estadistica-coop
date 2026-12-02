@@ -98,7 +98,8 @@ export const html = `
       Se borran las consultas, sus seguimientos y sus encuestas. <b>No hay vuelta atrás.</b>
       No se tocan los usuarios, los sectores, los motivos, las notas ni los cortes.
       Si querés guardarte lo que hay, bajá primero
-      <a href="/api/respaldo">una copia de todos los datos</a>.
+      <a href="/api/respaldo">una copia de todos los datos</a> (viene comprimida, en un
+      archivo <code>.json.gz</code>).
     </p>
     <form class="fila" id="form-reinicio">
       <div class="campo corto"><label for="r-codigo">Código</label>

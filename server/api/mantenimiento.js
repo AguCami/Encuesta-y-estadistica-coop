@@ -1,5 +1,7 @@
 'use strict';
 
+const zlib = require('node:zlib');
+const { promisify } = require('node:util');
 const { all, get, run, cliente } = require('../db');
 const { json, error } = require('../util');
 const { requiere } = require('../auth');
@@ -20,14 +22,23 @@ const TABLAS = ['sectores', 'motivos', 'canales', 'localidades', 'usuarios',
  * hay archivo que copiar: el respaldo es esto, que el administrador baja
  * cuando quiere y guarda donde corresponda.
  */
+const comprimir = promisify(zlib.gzip);
+
 const respaldo = requiere('admin', async ({ res }) => {
   const datos = { generado: new Date().toISOString(), tablas: {} };
   for (const t of TABLAS) datos.tablas[t] = await all(`SELECT * FROM ${t}`);
 
-  const cuerpo = Buffer.from(JSON.stringify(datos, null, 1), 'utf8');
+  // Va comprimido a proposito. Una funcion sin servidor no puede devolver mas
+  // de 6 MB, y con unos miles de consultas el JSON pelado ya los pasa: el
+  // pedido fallaba entero y no se podia bajar ningun respaldo. Comprimido
+  // ocupa alrededor de una decima parte, asi que ese techo deja de molestar.
+  //
+  // Sin sangria por la misma razon: duplica el texto antes de comprimir, y
+  // despues de comprimir no se nota.
+  const cuerpo = await comprimir(Buffer.from(JSON.stringify(datos), 'utf8'), { level: 9 });
   res.writeHead(200, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-disposition': `attachment; filename="coop-${new Date().toISOString().slice(0, 10)}.json"`,
+    'content-type': 'application/gzip',
+    'content-disposition': `attachment; filename="coop-${new Date().toISOString().slice(0, 10)}.json.gz"`,
     'content-length': cuerpo.length,
   });
   res.end(cuerpo);
