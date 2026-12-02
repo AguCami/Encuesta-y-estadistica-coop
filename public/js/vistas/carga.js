@@ -42,11 +42,15 @@ export const html = `
         <input type="date" id="c-fecha">
       </div>
       <div class="campo">
-        <label for="c-puesto">Lo atendió</label>
+        <label for="c-puesto">Puesto</label>
         <select id="c-puesto">
           <option value="call_center">Call center</option>
           <option value="mesa_informes">Mesa de informes</option>
         </select>
+      </div>
+      <div class="campo">
+        <label for="c-operador">Operador</label>
+        <select id="c-operador"></select>
       </div>
       <div class="campo">
         <label for="c-canal">Canal de contacto</label>
@@ -73,7 +77,8 @@ export const html = `
       Las consultas se reparten parejo entre esas dos horas: de la planilla se sabe
       cuántas hubo de cada motivo, no a qué hora fue cada una. Si alguna la querés en
       una hora puntual, cargala en una segunda vuelta poniendo la misma hora de apertura
-      y de cierre.
+      y de cierre. Si ese día atendieron dos personas, cargalo en dos vueltas, una por
+      cada una, con su operador y su horario.
     </p>
 
     <div id="estado-dia" class="aviso"></div>
@@ -131,6 +136,7 @@ export async function iniciar(ctx) {
   $('mes-despues').onclick = () => correrMes(1);
   $('c-puesto').onchange = () => {
     $('c-canal').value = canalDelPuesto();
+    pintarOperadores();
     pintarPlanilla();
     mirarDiaElegido();
   };
@@ -159,10 +165,35 @@ function canalDelPuesto() {
   return c ? c.id : '';
 }
 
+/**
+ * Los operadores, con los del puesto elegido arriba y el resto abajo.
+ *
+ * No se filtra por puesto, se ordena: en una cooperativa de cinco personas el
+ * del call center cubre el mostrador cuando hace falta, y el día que eso pasó
+ * hay que poder cargarlo como fue. Lo que sí se cuida es que elegir a alguien
+ * sea deliberado: arranca en "Sin operador", porque imputarle medio día a una
+ * persona que el formulario eligió sola es peor que dejarlo sin nombre.
+ */
+function pintarOperadores() {
+  const elegido = $('c-operador').value;
+  const activos = catalogos.operadores.filter((o) => o.activo);
+  const puesto = puestoActual();
+  const grupo = (lista) => lista.map((o) =>
+    `<option value="${o.id}"${String(o.id) === elegido ? ' selected' : ''}>${escapar(o.nombre)}</option>`).join('');
+  const suyos = activos.filter((o) => o.puesto === puesto);
+  const otros = activos.filter((o) => o.puesto !== puesto);
+  const nombrePuesto = puesto === 'call_center' ? 'Call center' : 'Mesa de informes';
+
+  $('c-operador').innerHTML = '<option value="">Sin operador (no sé quién atendió)</option>'
+    + (suyos.length ? `<optgroup label="${nombrePuesto}">${grupo(suyos)}</optgroup>` : '')
+    + (otros.length ? `<optgroup label="Otros">${grupo(otros)}</optgroup>` : '');
+}
+
 function pintarSelectores() {
   $('c-canal').innerHTML = catalogos.canales.filter((c) => c.activo)
     .map((c) => `<option value="${c.id}">${escapar(c.nombre)}</option>`).join('');
   $('c-canal').value = canalDelPuesto();
+  pintarOperadores();
 
   const horas = (elegida) => Array.from({ length: 24 }, (_, h) => h)
     .map((h) => `<option value="${h}"${h === elegida ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)
@@ -404,16 +435,21 @@ async function guardar() {
   const filas = cantidades();
   const total = filas.reduce((a, f) => a + f.cantidad, 0);
   const puesto = puestoActual();
+  const operador = $('c-operador');
+  const aNombreDe = operador.value
+    ? `a nombre de ${operador.options[operador.selectedIndex].textContent}`
+    : 'sin operador';
 
   if (!confirm(`Se van a cargar ${total} consultas de ${PUESTOS[puesto].nombre.toLowerCase()} `
-    + `el ${fecha.slice(8)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}. Se suman a lo que ya haya `
-    + 'en ese día. ¿Seguimos?')) return;
+    + `el ${fecha.slice(8)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}, ${aNombreDe}. `
+    + 'Se suman a lo que ya haya en ese día. ¿Seguimos?')) return;
 
   $('c-guardar').disabled = true;
   try {
     const r = await post('/api/consultas/dia', {
       fecha,
       puesto,
+      operador_id: operador.value ? Number(operador.value) : null,
       canal_id: Number($('c-canal').value),
       estado: $('c-estado').value,
       hora_desde: Number($('c-abre').value),

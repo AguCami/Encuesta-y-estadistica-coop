@@ -233,7 +233,8 @@ const editarVarias = requiere('supervisor', async ({ res, body, usuario }) => {
 const TOPE_MANUAL = 1000;
 
 const COLUMNAS_MANUAL = ['ts', 'fecha', 'hora', 'dow', 'puesto', 'canal_id', 'sector_id',
-  'motivo_id', 'estado', 'prioridad', 'primer_contacto', 'cerrada_ts', 'cerrada_por', 'manual'];
+  'motivo_id', 'operador_id', 'estado', 'prioridad', 'primer_contacto', 'cerrada_ts',
+  'cerrada_por', 'manual'];
 
 // SQLite no acepta más de 999 valores atados por sentencia, así que las filas
 // van de a tandas; todas en un solo viaje, porque contra la base en la nube
@@ -254,6 +255,21 @@ const cargarDia = requiere('admin', async ({ res, body, usuario }) => {
   const canalId = enteroONull(body.canal_id);
   if (!canalId || !await get('SELECT id FROM canales WHERE id = ?', [canalId])) {
     return error(res, 400, 'Elegí el canal de contacto');
+  }
+
+  // A quién se le imputa el día. Es opcional: si no se sabe quién atendió, es
+  // preferible dejarlo sin operador a inventar un nombre. Cuando sí se sabe, se
+  // elige, y esas consultas entran en la actividad por operador como las demás.
+  //
+  // No se exige que el puesto del operador coincida con el del día: en una
+  // cooperativa de cinco personas, el del call center cubre el mostrador cuando
+  // hace falta, y el día que eso pasó hay que poder cargarlo como fue.
+  let operadorId = enteroONull(body.operador_id);
+  if (operadorId) {
+    const u = await get('SELECT id FROM usuarios WHERE id = ? AND activo = 1', [operadorId]);
+    if (!u) return error(res, 400, 'Ese operador no existe o está dado de baja');
+  } else {
+    operadorId = null;
   }
 
   const estadoPedido = ESTADOS.has(body.estado) ? body.estado : 'resuelta';
@@ -295,8 +311,11 @@ const cargarDia = requiere('admin', async ({ res, body, usuario }) => {
       const minuto = (valores.length * 17) % 60;
       const ts = `${fecha}T${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}:00`;
       valores.push([ts, fecha, hora, dow, puesto, canalId, m.sector_id, f.motivo_id,
-        estado, 'normal', estado === 'resuelta' ? 1 : 0,
-        estado === 'resuelta' ? ts : null, estado === 'resuelta' ? usuario.id : null, 1]);
+        operadorId, estado, 'normal', estado === 'resuelta' ? 1 : 0,
+        estado === 'resuelta' ? ts : null,
+        // La cerró quien la atendió; si no se sabe quién fue, queda a nombre de
+        // quien cargó el día, que es el que afirma que paso.
+        estado === 'resuelta' ? (operadorId ?? usuario.id) : null, 1]);
     }
   }
 
@@ -309,7 +328,7 @@ const cargarDia = requiere('admin', async ({ res, body, usuario }) => {
   }
   await cliente.batch(tandas, 'write');
 
-  json(res, { ok: true, cargadas: valores.length, fecha, puesto }, 201);
+  json(res, { ok: true, cargadas: valores.length, fecha, puesto, operador_id: operadorId }, 201);
 });
 
 /**
