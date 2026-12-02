@@ -78,7 +78,10 @@ solo, sin costo.
 - **Automático:** Turso guarda su propio historial y permite volver la base a un
   punto anterior en el tiempo.
 - **A mano:** con sesión de administrador, entrar a `/api/respaldo` — baja un
-  archivo `coop-AAAA-MM-DD.json` con todos los datos. Una vez por mes alcanza.
+  archivo `coop-AAAA-MM-DD.json.gz` con todos los datos. Viene comprimido porque
+  una función sin servidor no puede devolver más de 6 MB y el JSON pelado los
+  pasa; se abre con cualquier descompresor y adentro hay un `.json` común. Una
+  vez por mes alcanza.
 - **Programado:** `node scripts/backup.js /carpeta 30` hace lo mismo desde
   cualquier PC que tenga cargadas `DB_URL` y `DB_TOKEN`.
 
