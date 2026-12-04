@@ -39,6 +39,7 @@ const RUTAS = [
 
   ['GET', '/api/catalogos', requiere('operador', catalogos.catalogos)],
   ['GET', '/api/tablero', tablero.tablero],
+  ['PUT', '/api/catalogos/motivos/orden', catalogos.ordenarMotivos],
   ['POST', '/api/catalogos/:tabla', catalogos.crear],
   ['PUT', '/api/catalogos/:tabla/:id', catalogos.editar],
   ['DELETE', '/api/catalogos/:tabla/:id', catalogos.desactivar],

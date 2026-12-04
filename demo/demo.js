@@ -36,7 +36,8 @@ const MOTIVOS_POR_SECTOR = {
 const MOTIVOS = [];
 let idMotivo = 0;
 for (const [sectorId, nombres] of Object.entries(MOTIVOS_POR_SECTOR)) {
-  for (const nombre of nombres) MOTIVOS.push({ id: ++idMotivo, sector_id: Number(sectorId), nombre });
+  // orden 0 en todos: como en una instalación nueva, van por nombre.
+  for (const nombre of nombres) MOTIVOS.push({ id: ++idMotivo, sector_id: Number(sectorId), nombre, orden: 0 });
 }
 
 const CANALES = [
@@ -411,24 +412,20 @@ let ultima = null;
 let temporizador = null;
 const SEGUNDOS_DESHACER = 12;
 
+/**
+ * Los más usados, contados hasta ayer: así no cambian de lugar en el día. La
+ * botonera se queda con los del puesto y decide si hace falta mostrarlos.
+ */
 function frecuentesDelOperador() {
-  const delPuesto = new Set(sectoresDelPuesto().map((s) => s.id));
-  const suyas = CONSULTAS.filter((c) => c.motivo_id && delPuesto.has(c.sector_id));
-  return [...agrupar(suyas, (c) => c.motivo_id)]
-    .sort((a, b) => b[1] - a[1]).slice(0, 9).map(([id]) => motivoDe(id));
+  const hasta = CONSULTAS.filter((c) => c.motivo_id && c.fecha < HOY);
+  return [...agrupar(hasta, (c) => c.motivo_id)]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id]) => id);
 }
 
 const hoyPorMotivo = (motivoId) =>
   CONSULTAS.filter((c) => c.fecha === HOY && c.operador_id === USUARIO.id && c.motivo_id === motivoId).length;
 
-function fichaHTML(motivo) {
-  const hoy = hoyPorMotivo(motivo.id);
-  return `
-    <button type="button" class="ficha" data-motivo="${motivo.id}">
-      <span class="titulo">${escapar(motivo.nombre)}</span>
-      <span class="veces${hoy ? '' : ' oculto'}" data-veces="${motivo.id}">${hoy} hoy</span>
-    </button>`;
-}
+let buscador = null;
 
 /**
  * El operador elige una sola vez dónde atiende. El canal se deduce del puesto;
@@ -445,8 +442,10 @@ function pintarRapido() {
   const opciones = USUARIO.puesto === 'otro'
     ? PUESTOS_ATENCION
     : PUESTOS_ATENCION.filter((p) => p.id === USUARIO.puesto);
-  $('fila-puesto').innerHTML = opciones.length === 1
-    ? `<span class="solo-lectura">Estás atendiendo en <b>${escapar(opciones[0].nombre)}</b></span>`
+  const fijo = opciones.length === 1;
+  $('fila-puesto').classList.toggle('oculto', fijo);
+  $('puesto-fijo').innerHTML = fijo ? `en <b>${escapar(opciones[0].nombre)}</b> ·` : '';
+  $('fila-puesto').innerHTML = fijo ? ''
     : '<label style="margin:0 .6rem 0 0;align-self:center">Estás atendiendo en</label>'
       + '<div class="segmentado" id="puestos"></div>';
 
@@ -459,15 +458,23 @@ function pintarRapido() {
     });
   }
 
-  $('frecuentes').innerHTML = frecuentesDelOperador().map((m) => fichaHTML(m)).join('');
-
-  $('sectores').innerHTML = sectoresDelPuesto().map((s) => `
-    <section class="tarjeta" style="margin-top:1rem">
-      <header><h2>${escapar(s.nombre)}</h2><p>${escapar(s.detalle)}</p></header>
-      <div class="botonera">
-        ${MOTIVOS.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m)).join('')}
-      </div>
-    </section>`).join('');
+  buscador ||= crearBuscador({
+    raiz: $('p-rapido'),
+    zona: $('sectores'),
+    cartel: $('buscador'),
+    alElegir: (id, ficha) => registrar(id, ficha),
+  });
+  buscador.limpiar();
+  const t = tableroHTML({
+    sectores: sectoresDelPuesto(),
+    todosSectores: SECTORES,
+    motivos: MOTIVOS,
+    frecuentes: frecuentesDelOperador(),
+    hoyPorMotivo: Object.fromEntries(MOTIVOS.map((m) => [m.id, hoyPorMotivo(m.id)])),
+  });
+  $('caja-frecuentes').classList.toggle('oculto', !t.mostrarFrecuentes);
+  $('frecuentes').innerHTML = t.frecuentes;
+  $('sectores').innerHTML = t.sectores;
 
   document.querySelectorAll('#p-rapido [data-motivo]').forEach((b) => {
     b.onclick = () => registrar(Number(b.dataset.motivo), b);
@@ -762,6 +769,7 @@ const PINTAR = {
 
 function ir(pantalla) {
   cerrarConfirmacion();   // el aviso pertenece a la pantalla de carga
+  if (buscador) buscador.limpiar();
   document.querySelectorAll('.pantalla').forEach((p) => p.classList.remove('activa'));
   $(`p-${pantalla}`).classList.add('activa');
   document.querySelectorAll('#nav a').forEach((a) => {
@@ -793,8 +801,11 @@ $('btn-reiniciar').onclick = () => {
   aviso('Estadísticas reiniciadas');
 };
 
+// En Atención rápida, escribir busca un motivo; si no hay búsqueda en curso,
 // Escape deshace el ultimo registro mientras el aviso sigue en pantalla.
 document.addEventListener('keydown', (e) => {
+  const enRapido = $('p-rapido').classList.contains('activa');
+  if (enRapido && buscador && buscador.tecla(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape' && ultima) deshacer();
 });
 

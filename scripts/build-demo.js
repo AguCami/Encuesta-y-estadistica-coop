@@ -26,6 +26,9 @@ const charts = leer('public/js/charts.js')
 
 const demo = leer('demo/demo.js');
 
+// La botonera de Atención rápida también es la misma de la aplicación.
+const botonera = leer('public/js/botonera.js').replace(/^export /gm, '');
+
 // El juego escondido va incrustado: en la demostración no hay servidor del
 // que descargarlo cuando alguien escribe la palabra.
 const pacman = leer('public/js/pacman.js').replace('export default ', '');
@@ -40,6 +43,7 @@ const logo = `data:image/png;base64,${fs.readFileSync(path.join(ROOT, 'public/im
 const salida = leer('demo/index.html')
   .replace('/*{{CSS}}*/', () => css)
   .replace('/*{{CHARTS}}*/', () => charts)
+  .replace('/*{{BOTONERA}}*/', () => botonera)
   .replace('/*{{DATOS_INFO}}*/', () => datosInfo)
   .replace('/*{{PACMAN}}*/', () => pacman)
   .replace('/*{{PELOTAS}}*/', () => pelotas)

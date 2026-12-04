@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS motivos (
   -- marcan una vez y el servidor las guarda solucionadas sin que el personal
   -- tenga que acordarse.
   siempre_resuelta INTEGER NOT NULL DEFAULT 0,
+  -- Lugar del boton dentro de su sector en Atencion rapida. A igual orden
+  -- (por ejemplo todos en 0, como arrancan) se ordenan por nombre.
+  orden     INTEGER NOT NULL DEFAULT 0,
   activo    INTEGER NOT NULL DEFAULT 1,
   UNIQUE (sector_id, nombre)
 );
@@ -355,6 +358,7 @@ async function migrar() {
   const columnas = [
     ['motivos', 'siempre_resuelta', 'INTEGER NOT NULL DEFAULT 0'],
     ['consultas', 'manual', 'INTEGER NOT NULL DEFAULT 0'],
+    ['motivos', 'orden', 'INTEGER NOT NULL DEFAULT 0'],
   ];
   for (const [tabla, columna, tipo] of columnas) {
     try {
@@ -370,7 +374,7 @@ async function migrar() {
  * una base que ya venía andando (una tabla, una columna, un catálogo que
  * cambia). Mientras coincida, no se toca nada.
  */
-const VERSION = '9';
+const VERSION = '10';
 
 /**
  * Prepara la base una sola vez por proceso.

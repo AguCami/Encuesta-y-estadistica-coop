@@ -6,19 +6,22 @@ export const html = `
 <main class="rapido">
   <div class="fila" style="align-items:center;gap:.8rem">
     <h1 style="margin:0">Atención rápida</h1>
-    <p class="solo-lectura" style="margin:0">Un toque en el motivo y la consulta queda registrada</p>
+    <p class="solo-lectura" style="margin:0">Un toque en el motivo, o escribí su nombre y Enter</p>
     <span style="flex:1"></span>
+    <span class="solo-lectura" id="puesto-fijo"></span>
     <span class="contador-hoy" id="contador">—</span>
   </div>
 
   <div class="tarjeta canal-barra" style="margin-top:.7rem" id="fila-puesto"></div>
 
-  <section class="tarjeta" style="margin-top:1rem" id="caja-frecuentes">
-    <header><h2>Los que más usás</h2><p>se arma solo con los motivos que más registrás</p></header>
+  <section class="tarjeta caja-frecuentes" id="caja-frecuentes">
+    <header><h2>Los que más usás</h2><p>tus motivos más registrados hasta ayer: no cambian de lugar en el día</p></header>
     <div class="botonera destacada" id="frecuentes"></div>
   </section>
 
-  <div id="sectores"></div>
+  <div class="tablero-sectores" id="sectores"></div>
+
+  <div class="buscador oculto" id="buscador" role="status" aria-live="polite"></div>
 
   <p class="vacio oculto" id="sin-datos">
     Todavía no hay sectores ni motivos cargados. Pedile a un supervisor que los cargue
@@ -52,8 +55,9 @@ export const html = `
    despues sobre la consulta recien creada, sin frenar la atencion. */
 
 import {
-  get, post, put, del, escapar, num, etiquetaEstado,
+  get, post, put, del, escapar, num,
 } from '/js/api.js';
+import { tableroHTML, crearBuscador, textoPlano } from '/js/botonera.js';
 
 const $ = (id) => document.getElementById(id);
 const SEGUNDOS_DESHACER = 12;
@@ -61,10 +65,17 @@ const SEGUNDOS_DESHACER = 12;
 let datos, usuario, puestoActual;
 let ultima = null;      // consulta recien registrada (para deshacer o completar)
 let temporizador = null;
+let buscador = null;
 
 
 export async function iniciar(ctx) {
   ({ usuario } = ctx);
+  buscador = crearBuscador({
+    raiz: document.querySelector('main.rapido'),
+    zona: $('sectores'),
+    cartel: $('buscador'),
+    alElegir: (id, ficha) => registrar(id, ficha),
+  });
   await recargar();
   document.addEventListener('keydown', atajos);
 }
@@ -73,8 +84,7 @@ async function recargar() {
   datos = await get('/api/tablero');
   puestoActual = elegirPuesto();
   pintarPuestos();
-  pintarFrecuentes();
-  pintarSectores();
+  pintarTablero();
   pintarContador();
   montarDesahogo();
 }
@@ -208,8 +218,6 @@ function elegirPuesto() {
   return esPuestoDeAtencion(guardado) ? guardado : 'call_center';
 }
 
-const sinAcentos = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
 /**
  * El operador elige una sola vez dónde está atendiendo y no lo toca más.
  * El canal se deduce del puesto (call center → telefónico, mesa → presencial);
@@ -217,7 +225,7 @@ const sinAcentos = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,
  */
 function canalDelPuesto(puesto = puestoActual) {
   const buscado = (PUESTOS.find((p) => p.id === puesto) || PUESTOS[0]).canal;
-  const c = datos.canales.find((x) => sinAcentos(x.nombre) === buscado) || datos.canales[0];
+  const c = datos.canales.find((x) => textoPlano(x.nombre) === buscado) || datos.canales[0];
   return c ? c.id : null;
 }
 
@@ -227,12 +235,15 @@ const sectoresDelPuesto = () =>
 
 function pintarPuestos() {
   const opciones = puestosPermitidos();
-  // Con un solo puesto no hay nada que elegir: se dice dónde está y listo.
-  $('fila-puesto').innerHTML = opciones.length === 1
-    ? `<span class="solo-lectura">Estás atendiendo en <b>${escapar(opciones[0].nombre)}</b></span>`
+  // Con un solo puesto no hay nada que elegir: se dice dónde está, en la
+  // línea del título, y la barra no ocupa lugar.
+  const fijo = opciones.length === 1;
+  $('fila-puesto').classList.toggle('oculto', fijo);
+  $('puesto-fijo').innerHTML = fijo ? `en <b>${escapar(opciones[0].nombre)}</b> ·` : '';
+  $('fila-puesto').innerHTML = fijo ? ''
     : '<label style="margin:0 .6rem 0 0;align-self:center">Estás atendiendo en</label>'
       + '<div class="segmentado" id="puestos"></div>';
-  if (opciones.length === 1) return;
+  if (fijo) return;
 
   $('puestos').innerHTML = opciones.map((p) => `
     <button type="button" data-puesto="${p.id}"${p.id === puestoActual ? ' aria-pressed="true"' : ''}>
@@ -242,41 +253,30 @@ function pintarPuestos() {
       puestoActual = b.dataset.puesto;
       localStorage.setItem('puesto', puestoActual);
       pintarPuestos();
-      pintarFrecuentes();
-      pintarSectores();
+      pintarTablero();
     };
   });
 }
 
-function boton(motivo) {
-  const hoy = datos.hoy_por_motivo[motivo.id] || 0;
-  return `
-    <button type="button" class="ficha" data-motivo="${motivo.id}">
-      <span class="titulo">${escapar(motivo.nombre)}</span>
-      <span class="veces${hoy ? '' : ' oculto'}" data-veces="${motivo.id}">${hoy} hoy</span>
-    </button>`;
-}
-
-function pintarFrecuentes() {
-  const delPuesto = new Set(sectoresDelPuesto().map((s) => s.id));
-  const lista = datos.frecuentes
-    .map((id) => datos.motivos.find((m) => m.id === id))
-    .filter((m) => m && delPuesto.has(m.sector_id));
-  $('caja-frecuentes').classList.toggle('oculto', !lista.length);
-  $('frecuentes').innerHTML = lista.map((m) => boton(m)).join('');
+/**
+ * El tablero: un sector por columna, para que todo entre en una pantalla, y
+ * arriba los más usados solo cuando hay demasiados botones para verlos de un
+ * vistazo. Cada sector tiene su color, que repiten sus botones.
+ */
+function pintarTablero() {
+  buscador.limpiar();
+  const t = tableroHTML({
+    sectores: sectoresDelPuesto(),
+    todosSectores: datos.sectores,
+    motivos: datos.motivos,
+    frecuentes: datos.frecuentes,
+    hoyPorMotivo: datos.hoy_por_motivo,
+  });
+  $('sin-datos').classList.toggle('oculto', t.hayMotivos);
+  $('caja-frecuentes').classList.toggle('oculto', !t.mostrarFrecuentes);
+  $('frecuentes').innerHTML = t.frecuentes;
+  $('sectores').innerHTML = t.sectores;
   enlazarFichas($('frecuentes'));
-}
-
-function pintarSectores() {
-  const conMotivos = sectoresDelPuesto().filter((s) => datos.motivos.some((m) => m.sector_id === s.id));
-  $('sin-datos').classList.toggle('oculto', conMotivos.length > 0);
-  $('sectores').innerHTML = conMotivos.map((s) => `
-    <section class="tarjeta" style="margin-top:1rem">
-      <header><h2>${escapar(s.nombre)}</h2><p>${escapar(s.detalle || '')}</p></header>
-      <div class="botonera">
-        ${datos.motivos.filter((m) => m.sector_id === s.id).map((m) => boton(m)).join('')}
-      </div>
-    </section>`).join('');
   enlazarFichas($('sectores'));
 }
 
@@ -291,8 +291,13 @@ function pintarContador() {
     <b>${num(datos.hoy.total)}</b> en total`;
 }
 
-/** Escape deshace el ultimo registro mientras el aviso sigue en pantalla. */
+/**
+ * El teclado: primero la búsqueda (escribir el nombre de un motivo), y si no
+ * hay búsqueda en curso, Escape deshace el último registro mientras el aviso
+ * sigue en pantalla.
+ */
 function atajos(e) {
+  if (buscador && buscador.tecla(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape' && ultima) deshacer();
 }
 
@@ -430,6 +435,7 @@ export function limpiar() {
   document.removeEventListener('keydown', atajos);
   clearInterval(temporizador);
   ultima = null;
+  if (buscador) buscador.limpiar();
   // Si se cambia de pantalla a mitad del temblor, que no quede nada puesto.
   clearTimeout(temblor);
   clearTimeout(desahogoPendiente);

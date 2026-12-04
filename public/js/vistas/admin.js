@@ -25,7 +25,8 @@ export const html = `
     </section>
 
     <section class="tarjeta">
-      <header><h2>Motivos de consulta</h2><p>el detalle dentro de cada sector</p></header>
+      <header><h2>Motivos de consulta</h2><p>el detalle dentro de cada sector. Con ▲ ▼ se elige
+        el lugar de cada botón en Atención rápida</p></header>
       <form class="fila" id="form-motivo">
         <div class="campo"><label for="m-sector">Sector</label><select id="m-sector"></select></div>
         <div class="campo"><label for="m-nombre">Nuevo motivo</label><input id="m-nombre" required></div>
@@ -378,11 +379,15 @@ function pintarCatalogo(destino, tabla, filas, columnas, conPuesto = false, opci
   if (!filas.length) { cont.innerHTML = '<p class="vacio">Todavía no hay registros</p>'; return; }
   cont.innerHTML = `
     <table>
-      ${casilla ? `<thead><tr>${columnas.map(() => '<th></th>').join('')}
+      ${casilla ? `<thead><tr>${opciones.mover ? '<th></th>' : ''}${columnas.map(() => '<th></th>').join('')}
         <th style="font-weight:600">${escapar(casilla.titulo)}</th><th></th></tr></thead>` : ''}
       <tbody>
-      ${filas.map((f) => `
+      ${filas.map((f, i) => `
         <tr data-id="${f.id}" style="${f.activo ? '' : 'opacity:.5'}">
+          ${opciones.mover ? `<td style="white-space:nowrap;width:1%">
+            <button class="chico" data-mover="-1" title="Subir"${i === 0 ? ' disabled' : ''}>▲</button>
+            <button class="chico" data-mover="1" title="Bajar"${i === filas.length - 1 ? ' disabled' : ''}>▼</button>
+          </td>` : ''}
           ${columnas.map((c) => `<td>${escapar(f[c])}</td>`).join('')}
           ${casilla ? `<td style="text-align:center"><input type="checkbox" data-casilla
             style="width:auto;margin:0"${f[casilla.campo] ? ' checked' : ''}></td>` : ''}
@@ -415,7 +420,22 @@ function pintarCatalogo(destino, tabla, filas, columnas, conPuesto = false, opci
     };
   });
 
-  cont.querySelectorAll('button').forEach((b) => {
+  // Subir o bajar un motivo: se manda la lista entera en el orden nuevo.
+  cont.querySelectorAll('[data-mover]').forEach((b) => {
+    b.onclick = async () => {
+      const ids = filas.map((f) => f.id);
+      const i = ids.indexOf(Number(b.closest('tr').dataset.id));
+      const j = i + Number(b.dataset.mover);
+      if (j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      try {
+        await put('/api/catalogos/motivos/orden', { ids });
+        await recargar();
+      } catch (err) { avisar($('aviso'), err.message, 'error'); }
+    };
+  });
+
+  cont.querySelectorAll('[data-accion]').forEach((b) => {
     b.onclick = async () => {
       const id = b.closest('tr').dataset.id;
       const fila = filas.find((f) => String(f.id) === id);
@@ -439,7 +459,7 @@ function pintarMotivos() {
   const sectorId = Number($('m-filtro').value);
   const filas = catalogos.motivos.filter((m) => m.sector_id === sectorId);
   pintarCatalogo('t-motivos', 'motivos', filas, ['nombre'], false,
-    { casilla: { campo: 'siempre_resuelta', titulo: 'Siempre solucionada' } });
+    { casilla: { campo: 'siempre_resuelta', titulo: 'Siempre solucionada' }, mover: true });
 }
 
 function pintarUsuarios() {

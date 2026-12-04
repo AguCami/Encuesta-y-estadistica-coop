@@ -388,6 +388,77 @@ dialog .pie { padding: .7rem 1rem; border-top: 1px solid var(--border); display:
 /* destello al registrar: confirma el toque sin frenar la atencion */
 .ficha.marcada { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--surface-1)); }
 
+/*
+ * El tablero: un sector por columna, para que el call center entero entre en
+ * una pantalla sin bajar. Con un solo sector (la mesa de informes) la columna
+ * ocupa todo el ancho y los botones se reparten en filas.
+ */
+.tablero-sectores {
+  display: grid; gap: .7rem; margin-top: .8rem; align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.tablero-sectores .sector-columna { padding: .7rem .7rem .75rem; }
+.tablero-sectores .sector-columna > header { margin-bottom: .55rem; }
+.tablero-sectores .sector-columna h2 {
+  display: flex; align-items: center; gap: .45rem; font-size: .95rem; margin: 0;
+}
+.tablero-sectores .sector-columna h2::before {
+  content: ""; width: .7rem; height: .7rem; border-radius: 3px; flex: none;
+  background: var(--color-sector, var(--s1));
+}
+.tablero-sectores .botonera {
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .3rem;
+}
+
+/* Cada botón lleva el color de su sector en el borde izquierdo. */
+.ficha { border-left: 4px solid var(--color-sector, var(--axis)); }
+.ficha:hover { border-left-color: var(--color-sector, var(--s1)); }
+.tablero-sectores .ficha, .botonera.destacada .ficha {
+  min-height: 40px; padding: .35rem .6rem; justify-content: center;
+}
+.tablero-sectores .ficha .titulo { font-size: .92rem; }
+/* Lugar para el "3 hoy" solo cuando aparece, así los nombres largos no se parten. */
+.tablero-sectores .ficha:has(.veces:not(.oculto)) .titulo { padding-right: 2.6rem; }
+.tablero-sectores .ficha .veces { top: 50%; bottom: auto; transform: translateY(-50%); }
+.ficha .de-sector {
+  font-size: .74rem; color: var(--muted); line-height: 1.15;
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.botonera.destacada .ficha .titulo { font-size: .93rem; }
+
+.caja-frecuentes { margin-top: .8rem; padding: .7rem .7rem .75rem; }
+.caja-frecuentes > header { margin-bottom: .55rem; }
+.caja-frecuentes > header h2 { font-size: .95rem; margin: 0; }
+.botonera.destacada { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .4rem; }
+/* En una pantalla ancha los nueve van en una sola fila. */
+@media (min-width: 1100px) {
+  .botonera.destacada { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+}
+.botonera.destacada .ficha .titulo {
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.botonera.destacada .ficha .veces { right: .4rem; bottom: .3rem; }
+.botonera.destacada .ficha:has(.veces:not(.oculto)) .de-sector { padding-right: 2.4rem; }
+
+/* Buscar escribiendo: lo que no coincide se apaga y el elegido se marca. */
+.rapido.buscando .ficha { transition: opacity .12s ease; }
+.rapido.buscando .ficha:not(.coincide) { opacity: .28; }
+.rapido.buscando .caja-frecuentes { opacity: .28; }
+.ficha.elegida {
+  outline: 3px solid var(--color-sector, var(--s1)); outline-offset: 1px;
+  background: color-mix(in srgb, var(--color-sector, var(--s1)) 12%, var(--surface-1));
+}
+.buscador {
+  position: fixed; top: 4.2rem; left: 50%; transform: translateX(-50%); z-index: 45;
+  max-width: 94vw; padding: .5rem .9rem; border-radius: 999px;
+  background: var(--elevado); border: 1px solid var(--borde-elevado); box-shadow: var(--sombra-elevada);
+  font-size: .88rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.buscador b { color: var(--ink); }
+.buscador .lupa { margin-right: .35rem; color: var(--s1); font-weight: 700; }
+.buscador .sep { margin: 0 .3rem; color: var(--muted); }
+.buscador.sin-resultado { border-color: var(--critico); }
+
 .brindis {
   position: fixed; left: 50%; bottom: 1rem; transform: translate(-50%, 130%);
   z-index: 50; min-width: min(560px, 94vw);
@@ -883,19 +954,22 @@ body.sin-ingresar .pie-demo { display: none !important; }
 <main class="pantalla rapido" id="p-rapido">
   <div class="fila" style="align-items:center;gap:.8rem">
     <h1 style="margin:0">Atención rápida</h1>
-    <p class="solo-lectura" style="margin:0">Un toque en el motivo y la consulta queda registrada</p>
+    <p class="solo-lectura" style="margin:0">Un toque en el motivo, o escribí su nombre y Enter</p>
     <span style="flex:1"></span>
+    <span class="solo-lectura" id="puesto-fijo"></span>
     <span class="contador-hoy" id="contador">—</span>
   </div>
 
   <div class="tarjeta canal-barra" style="margin-top:.7rem" id="fila-puesto"></div>
 
-  <section class="tarjeta" style="margin-top:1rem" id="caja-frecuentes">
-    <header><h2>Los que más usás</h2><p>se arma solo con los motivos que más registrás</p></header>
+  <section class="tarjeta caja-frecuentes" id="caja-frecuentes">
+    <header><h2>Los que más usás</h2><p>tus motivos más registrados hasta ayer: no cambian de lugar en el día</p></header>
     <div class="botonera destacada" id="frecuentes"></div>
   </section>
 
-  <div id="sectores"></div>
+  <div class="tablero-sectores" id="sectores"></div>
+
+  <div class="buscador oculto" id="buscador" role="status" aria-live="polite"></div>
 </main>
 
 
@@ -1638,6 +1712,216 @@ function distribucion(cont, datos, opciones = {}) {
 }
 
 
+
+
+/*
+ * La botonera de Atención rápida: cómo se arma el tablero y cómo se busca un
+ * motivo escribiendo. La usan la aplicación y la demostración (que la trae
+ * incrustada), así lo que se muestra es lo mismo que se instala.
+ *
+ * Nada de acá habla con el servidor: recibe los datos y devuelve HTML, o
+ * escucha el teclado y avisa qué motivo se eligió.
+ */
+
+/** Con hasta esta cantidad de motivos el tablero entra entero y los frecuentes sobran. */
+const TOPE_SIN_FRECUENTES = 15;
+const CANTIDAD_FRECUENTES = 9;
+
+// Los colores de la paleta (--s1 … --s8). Cada sector tiene el suyo.
+const COLORES_SECTOR = 8;
+
+const escaparBotonera = (s) => String(s ?? '').replace(/[&<>"']/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** Sin acentos y en minúscula: "Información" y "informacion" son lo mismo. */
+const textoPlano = (t) => String(t ?? '').normalize('NFD')
+  .replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** El orden que eligió la administración; a igual orden, alfabético. */
+const ordenarMotivos = (lista) => lista.slice().sort((a, b) =>
+  (a.orden || 0) - (b.orden || 0) || a.nombre.localeCompare(b.nombre, 'es'));
+
+/**
+ * El color se saca de la posición del sector en la lista completa, no en la
+ * del puesto: así un sector tiene siempre el mismo color, aunque se cambie de
+ * tablero, y el color de un botón de "Los que más usás" coincide con el de su
+ * columna.
+ */
+function colorDeSector(todos, id) {
+  const i = Math.max(0, todos.findIndex((s) => s.id === id));
+  return `var(--s${(i % COLORES_SECTOR) + 1})`;
+}
+
+function fichaHTML(motivo, { hoy, sector, color, buscable }) {
+  // El texto de búsqueda lleva también el sector: "info pagos" encuentra la
+  // Información de Pagos y no la de Cortes.
+  const buscar = buscable && sector
+    ? ` data-buscar="${escaparBotonera(textoPlano(`${motivo.nombre} ${sector.nombre}`))}"`
+      + ` data-sector="${escaparBotonera(sector.nombre)}"`
+    : '';
+  return `
+    <button type="button" class="ficha" data-motivo="${motivo.id}" style="--color-sector:${color}"${buscar}>
+      <span class="titulo">${escaparBotonera(motivo.nombre)}</span>
+      ${sector && !buscable ? `<span class="de-sector">${escaparBotonera(sector.nombre)}</span>` : ''}
+      <span class="veces${hoy ? '' : ' oculto'}" data-veces="${motivo.id}">${hoy} hoy</span>
+    </button>`;
+}
+
+/**
+ * Arma el tablero de un puesto.
+ *
+ *   sectores        los del puesto, ya en orden
+ *   todosSectores   todos los activos (para el color)
+ *   motivos         todos los activos
+ *   frecuentes      ids de motivo, del más usado al menos usado
+ *   hoyPorMotivo    { [motivo_id]: veces hoy }
+ *
+ * Devuelve el HTML de las dos partes y si hay que mostrar los frecuentes.
+ */
+function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyPorMotivo }) {
+  const porId = new Map(sectores.map((s) => [s.id, s]));
+  const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
+  const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  const opciones = (m, buscable) => ({
+    hoy: hoyPorMotivo[m.id] || 0,
+    sector: porId.get(m.sector_id),
+    color: colorDeSector(todosSectores, m.sector_id),
+    buscable,
+  });
+
+  // Los frecuentes solo valen la pena si el tablero no entra de un vistazo.
+  const mostrarFrecuentes = delPuesto.length > TOPE_SIN_FRECUENTES;
+  const listaFrecuentes = mostrarFrecuentes
+    ? frecuentes.map((id) => delPuesto.find((m) => m.id === id)).filter(Boolean)
+      .slice(0, CANTIDAD_FRECUENTES)
+    : [];
+
+  return {
+    hayMotivos: conMotivos.length > 0,
+    mostrarFrecuentes: listaFrecuentes.length > 0,
+    frecuentes: listaFrecuentes.map((m) => fichaHTML(m, opciones(m, false))).join(''),
+    sectores: conMotivos.map((s) => `
+      <section class="tarjeta sector-columna" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
+        <header><h2 title="${escaparBotonera(s.detalle || '')}">${escaparBotonera(s.nombre)}</h2></header>
+        <div class="botonera">
+          ${delPuesto.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m, opciones(m, true))).join('')}
+        </div>
+      </section>`).join(''),
+  };
+}
+
+/**
+ * Buscar un motivo escribiendo: se teclea "sin l", queda marcado "Sin luz" y
+ * Enter lo registra. Las flechas eligen entre varios; Esc o Backspace hasta
+ * vaciar sale de la búsqueda. Si no se toca nada por un rato, se borra sola.
+ *
+ *   raiz      el contenedor de la pantalla (se le pone la clase "buscando")
+ *   zona      donde están las fichas buscables
+ *   cartel    el elemento donde se dice qué se está buscando
+ *   alElegir  recibe (motivoId, ficha)
+ *
+ * `tecla(e)` devuelve true si la tecla era suya, para que nadie más la use.
+ */
+const partir = (t) => textoPlano(t).split(/[^a-z0-9ñ]+/).filter(Boolean);
+
+function crearBuscador({ raiz, zona, cartel, alElegir }) {
+  let texto = '';
+  let elegida = 0;
+  let coincidencias = [];
+  let reloj = null;
+
+  function limpiar() {
+    texto = '';
+    clearTimeout(reloj);
+    raiz.classList.remove('buscando');
+    cartel.classList.add('oculto');
+    zona.querySelectorAll('.coincide, .elegida').forEach((f) => f.classList.remove('coincide', 'elegida'));
+  }
+
+  function actualizar() {
+    clearTimeout(reloj);
+    if (!texto.trim()) { limpiar(); return; }
+    reloj = setTimeout(limpiar, 10000);
+
+    // Cada palabra escrita tiene que ser el comienzo de una palabra del botón:
+    // "sin l" es "Sin luz", y no "Sin agua" por la ele de "Reclamos".
+    const palabras = partir(texto);
+    const fichas = [...zona.querySelectorAll('[data-buscar]')];
+    coincidencias = fichas.filter((f) => {
+      const suyas = partir(f.dataset.buscar);
+      return palabras.every((p) => suyas.some((s) => s.startsWith(p)));
+    });
+    fichas.forEach((f) => f.classList.toggle('coincide', coincidencias.includes(f)));
+
+    // Primero el que empieza con lo escrito: "luz" elige "Luz" antes que "Sin luz".
+    const empieza = coincidencias.findIndex((f) => f.dataset.buscar.startsWith(palabras[0]));
+    elegida = Math.max(0, empieza);
+    marcar();
+    raiz.classList.add('buscando');
+  }
+
+  function marcar() {
+    zona.querySelectorAll('.elegida').forEach((f) => f.classList.remove('elegida'));
+    const f = coincidencias[elegida];
+    if (f) {
+      f.classList.add('elegida');
+      f.scrollIntoView({ block: 'nearest' });
+    }
+    const n = coincidencias.length;
+    // Con el sector: hay varios "Información" y hay que saber cuál se registra.
+    const titulo = f ? `${f.querySelector('.titulo').textContent} · ${f.dataset.sector}` : '';
+    cartel.classList.remove('oculto');
+    cartel.innerHTML = n
+      ? `<span class="lupa" aria-hidden="true">⌕</span><b>${escaparBotonera(texto)}</b>
+         <span class="sep">·</span> Enter registra <b>${escaparBotonera(titulo)}</b>
+         ${n > 1 ? `<span class="sep">·</span> ${n} motivos, flechas para elegir` : ''}
+         <span class="sep">·</span> Esc cancela`
+      : `<span class="lupa" aria-hidden="true">⌕</span><b>${escaparBotonera(texto)}</b>
+         <span class="sep">·</span> ningún motivo con ese nombre <span class="sep">·</span> Esc cancela`;
+    cartel.classList.toggle('sin-resultado', !n);
+  }
+
+  function mover(paso) {
+    if (!coincidencias.length) return;
+    elegida = (elegida + paso + coincidencias.length) % coincidencias.length;
+    marcar();
+    clearTimeout(reloj);
+    reloj = setTimeout(limpiar, 10000);
+  }
+
+  function tecla(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const destino = e.target instanceof Element ? e.target : null;
+    if (destino && destino.closest('input, textarea, select, [contenteditable="true"]')) return false;
+    // Con un diálogo o el juego abiertos, el teclado es de ellos.
+    if (document.querySelector('dialog[open], .pacman')) return false;
+
+    if (!texto) {
+      // La búsqueda arranca con una letra o un número, nunca con un espacio
+      // (que apretaría el botón que tenga el foco).
+      if (e.key.length !== 1 || e.key === ' ') return false;
+    }
+    switch (e.key) {
+      case 'Escape': limpiar(); return true;
+      case 'Backspace': texto = texto.slice(0, -1); actualizar(); return true;
+      case 'Enter': {
+        const f = coincidencias[elegida];
+        limpiar();
+        if (f) alElegir(Number(f.dataset.motivo), f);
+        return true;
+      }
+      case 'ArrowDown': case 'ArrowRight': mover(1); return true;
+      case 'ArrowUp': case 'ArrowLeft': mover(-1); return true;
+      default:
+        if (e.key.length !== 1) return false;
+        texto += e.key;
+        actualizar();
+        return true;
+    }
+  }
+
+  return { tecla, limpiar, activo: () => !!texto };
+}
 
 
 /*
@@ -3746,7 +4030,8 @@ const MOTIVOS_POR_SECTOR = {
 const MOTIVOS = [];
 let idMotivo = 0;
 for (const [sectorId, nombres] of Object.entries(MOTIVOS_POR_SECTOR)) {
-  for (const nombre of nombres) MOTIVOS.push({ id: ++idMotivo, sector_id: Number(sectorId), nombre });
+  // orden 0 en todos: como en una instalación nueva, van por nombre.
+  for (const nombre of nombres) MOTIVOS.push({ id: ++idMotivo, sector_id: Number(sectorId), nombre, orden: 0 });
 }
 
 const CANALES = [
@@ -4121,24 +4406,20 @@ let ultima = null;
 let temporizador = null;
 const SEGUNDOS_DESHACER = 12;
 
+/**
+ * Los más usados, contados hasta ayer: así no cambian de lugar en el día. La
+ * botonera se queda con los del puesto y decide si hace falta mostrarlos.
+ */
 function frecuentesDelOperador() {
-  const delPuesto = new Set(sectoresDelPuesto().map((s) => s.id));
-  const suyas = CONSULTAS.filter((c) => c.motivo_id && delPuesto.has(c.sector_id));
-  return [...agrupar(suyas, (c) => c.motivo_id)]
-    .sort((a, b) => b[1] - a[1]).slice(0, 9).map(([id]) => motivoDe(id));
+  const hasta = CONSULTAS.filter((c) => c.motivo_id && c.fecha < HOY);
+  return [...agrupar(hasta, (c) => c.motivo_id)]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id]) => id);
 }
 
 const hoyPorMotivo = (motivoId) =>
   CONSULTAS.filter((c) => c.fecha === HOY && c.operador_id === USUARIO.id && c.motivo_id === motivoId).length;
 
-function fichaHTML(motivo) {
-  const hoy = hoyPorMotivo(motivo.id);
-  return `
-    <button type="button" class="ficha" data-motivo="${motivo.id}">
-      <span class="titulo">${escapar(motivo.nombre)}</span>
-      <span class="veces${hoy ? '' : ' oculto'}" data-veces="${motivo.id}">${hoy} hoy</span>
-    </button>`;
-}
+let buscador = null;
 
 /**
  * El operador elige una sola vez dónde atiende. El canal se deduce del puesto;
@@ -4155,8 +4436,10 @@ function pintarRapido() {
   const opciones = USUARIO.puesto === 'otro'
     ? PUESTOS_ATENCION
     : PUESTOS_ATENCION.filter((p) => p.id === USUARIO.puesto);
-  $('fila-puesto').innerHTML = opciones.length === 1
-    ? `<span class="solo-lectura">Estás atendiendo en <b>${escapar(opciones[0].nombre)}</b></span>`
+  const fijo = opciones.length === 1;
+  $('fila-puesto').classList.toggle('oculto', fijo);
+  $('puesto-fijo').innerHTML = fijo ? `en <b>${escapar(opciones[0].nombre)}</b> ·` : '';
+  $('fila-puesto').innerHTML = fijo ? ''
     : '<label style="margin:0 .6rem 0 0;align-self:center">Estás atendiendo en</label>'
       + '<div class="segmentado" id="puestos"></div>';
 
@@ -4169,15 +4452,23 @@ function pintarRapido() {
     });
   }
 
-  $('frecuentes').innerHTML = frecuentesDelOperador().map((m) => fichaHTML(m)).join('');
-
-  $('sectores').innerHTML = sectoresDelPuesto().map((s) => `
-    <section class="tarjeta" style="margin-top:1rem">
-      <header><h2>${escapar(s.nombre)}</h2><p>${escapar(s.detalle)}</p></header>
-      <div class="botonera">
-        ${MOTIVOS.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m)).join('')}
-      </div>
-    </section>`).join('');
+  buscador ||= crearBuscador({
+    raiz: $('p-rapido'),
+    zona: $('sectores'),
+    cartel: $('buscador'),
+    alElegir: (id, ficha) => registrar(id, ficha),
+  });
+  buscador.limpiar();
+  const t = tableroHTML({
+    sectores: sectoresDelPuesto(),
+    todosSectores: SECTORES,
+    motivos: MOTIVOS,
+    frecuentes: frecuentesDelOperador(),
+    hoyPorMotivo: Object.fromEntries(MOTIVOS.map((m) => [m.id, hoyPorMotivo(m.id)])),
+  });
+  $('caja-frecuentes').classList.toggle('oculto', !t.mostrarFrecuentes);
+  $('frecuentes').innerHTML = t.frecuentes;
+  $('sectores').innerHTML = t.sectores;
 
   document.querySelectorAll('#p-rapido [data-motivo]').forEach((b) => {
     b.onclick = () => registrar(Number(b.dataset.motivo), b);
@@ -4472,6 +4763,7 @@ const PINTAR = {
 
 function ir(pantalla) {
   cerrarConfirmacion();   // el aviso pertenece a la pantalla de carga
+  if (buscador) buscador.limpiar();
   document.querySelectorAll('.pantalla').forEach((p) => p.classList.remove('activa'));
   $(`p-${pantalla}`).classList.add('activa');
   document.querySelectorAll('#nav a').forEach((a) => {
@@ -4503,8 +4795,11 @@ $('btn-reiniciar').onclick = () => {
   aviso('Estadísticas reiniciadas');
 };
 
+// En Atención rápida, escribir busca un motivo; si no hay búsqueda en curso,
 // Escape deshace el ultimo registro mientras el aviso sigue en pantalla.
 document.addEventListener('keydown', (e) => {
+  const enRapido = $('p-rapido').classList.contains('activa');
+  if (enRapido && buscador && buscador.tecla(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape' && ultima) deshacer();
 });
 

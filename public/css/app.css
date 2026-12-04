@@ -385,6 +385,77 @@ dialog .pie { padding: .7rem 1rem; border-top: 1px solid var(--border); display:
 /* destello al registrar: confirma el toque sin frenar la atencion */
 .ficha.marcada { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--surface-1)); }
 
+/*
+ * El tablero: un sector por columna, para que el call center entero entre en
+ * una pantalla sin bajar. Con un solo sector (la mesa de informes) la columna
+ * ocupa todo el ancho y los botones se reparten en filas.
+ */
+.tablero-sectores {
+  display: grid; gap: .7rem; margin-top: .8rem; align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.tablero-sectores .sector-columna { padding: .7rem .7rem .75rem; }
+.tablero-sectores .sector-columna > header { margin-bottom: .55rem; }
+.tablero-sectores .sector-columna h2 {
+  display: flex; align-items: center; gap: .45rem; font-size: .95rem; margin: 0;
+}
+.tablero-sectores .sector-columna h2::before {
+  content: ""; width: .7rem; height: .7rem; border-radius: 3px; flex: none;
+  background: var(--color-sector, var(--s1));
+}
+.tablero-sectores .botonera {
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .3rem;
+}
+
+/* Cada botón lleva el color de su sector en el borde izquierdo. */
+.ficha { border-left: 4px solid var(--color-sector, var(--axis)); }
+.ficha:hover { border-left-color: var(--color-sector, var(--s1)); }
+.tablero-sectores .ficha, .botonera.destacada .ficha {
+  min-height: 40px; padding: .35rem .6rem; justify-content: center;
+}
+.tablero-sectores .ficha .titulo { font-size: .92rem; }
+/* Lugar para el "3 hoy" solo cuando aparece, así los nombres largos no se parten. */
+.tablero-sectores .ficha:has(.veces:not(.oculto)) .titulo { padding-right: 2.6rem; }
+.tablero-sectores .ficha .veces { top: 50%; bottom: auto; transform: translateY(-50%); }
+.ficha .de-sector {
+  font-size: .74rem; color: var(--muted); line-height: 1.15;
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.botonera.destacada .ficha .titulo { font-size: .93rem; }
+
+.caja-frecuentes { margin-top: .8rem; padding: .7rem .7rem .75rem; }
+.caja-frecuentes > header { margin-bottom: .55rem; }
+.caja-frecuentes > header h2 { font-size: .95rem; margin: 0; }
+.botonera.destacada { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .4rem; }
+/* En una pantalla ancha los nueve van en una sola fila. */
+@media (min-width: 1100px) {
+  .botonera.destacada { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+}
+.botonera.destacada .ficha .titulo {
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.botonera.destacada .ficha .veces { right: .4rem; bottom: .3rem; }
+.botonera.destacada .ficha:has(.veces:not(.oculto)) .de-sector { padding-right: 2.4rem; }
+
+/* Buscar escribiendo: lo que no coincide se apaga y el elegido se marca. */
+.rapido.buscando .ficha { transition: opacity .12s ease; }
+.rapido.buscando .ficha:not(.coincide) { opacity: .28; }
+.rapido.buscando .caja-frecuentes { opacity: .28; }
+.ficha.elegida {
+  outline: 3px solid var(--color-sector, var(--s1)); outline-offset: 1px;
+  background: color-mix(in srgb, var(--color-sector, var(--s1)) 12%, var(--surface-1));
+}
+.buscador {
+  position: fixed; top: 4.2rem; left: 50%; transform: translateX(-50%); z-index: 45;
+  max-width: 94vw; padding: .5rem .9rem; border-radius: 999px;
+  background: var(--elevado); border: 1px solid var(--borde-elevado); box-shadow: var(--sombra-elevada);
+  font-size: .88rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.buscador b { color: var(--ink); }
+.buscador .lupa { margin-right: .35rem; color: var(--s1); font-weight: 700; }
+.buscador .sep { margin: 0 .3rem; color: var(--muted); }
+.buscador.sin-resultado { border-color: var(--critico); }
+
 .brindis {
   position: fixed; left: 50%; bottom: 1rem; transform: translate(-50%, 130%);
   z-index: 50; min-width: min(560px, 94vw);

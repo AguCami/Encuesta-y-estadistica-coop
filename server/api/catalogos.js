@@ -20,7 +20,7 @@ async function catalogos({ res }) {
       cargado: !!cargado,
     },
     sectores: await all('SELECT id, nombre, detalle, orden, puesto, activo FROM sectores ORDER BY orden, nombre'),
-    motivos: await all('SELECT id, sector_id, nombre, siempre_resuelta, activo FROM motivos ORDER BY nombre'),
+    motivos: await all('SELECT id, sector_id, nombre, siempre_resuelta, orden, activo FROM motivos ORDER BY orden, nombre'),
     canales: await all('SELECT id, nombre, orden, activo FROM canales ORDER BY orden, nombre'),
     localidades: await all('SELECT id, nombre, activo FROM localidades ORDER BY nombre'),
     operadores: await all("SELECT id, usuario, nombre, rol, puesto, activo FROM usuarios ORDER BY nombre"),
@@ -45,7 +45,7 @@ async function catalogos({ res }) {
 
 const TABLAS = {
   sectores: { campos: ['nombre', 'detalle', 'orden', 'puesto', 'activo'] },
-  motivos: { campos: ['sector_id', 'nombre', 'siempre_resuelta', 'activo'] },
+  motivos: { campos: ['sector_id', 'nombre', 'siempre_resuelta', 'orden', 'activo'] },
   canales: { campos: ['nombre', 'orden', 'activo'] },
   localidades: { campos: ['nombre', 'activo'] },
 };
@@ -75,6 +75,11 @@ const crear = requiere('admin', async ({ res, params, body }) => {
   const d = normalizar(tabla, body);
   if (!d.nombre) return error(res, 400, 'El nombre es obligatorio');
   if (tabla === 'motivos' && !d.sector_id) return error(res, 400, 'El motivo necesita un sector');
+  // Un motivo nuevo va al final de su sector, no mezclado por orden alfabetico.
+  if (tabla === 'motivos' && d.orden === undefined) {
+    const ultimo = await get('SELECT MAX(orden) AS o FROM motivos WHERE sector_id = ?', [d.sector_id]);
+    d.orden = ((ultimo && ultimo.o) || 0) + 10;
+  }
   const campos = Object.keys(d);
   try {
     const r = await run(`INSERT INTO ${tabla} (${campos.join(', ')}) VALUES (${campos.map(() => '?').join(', ')})`,
@@ -106,6 +111,23 @@ const editar = requiere('admin', async ({ res, params, body }) => {
  * No se borra: se desactiva. Las consultas historicas siguen apuntando al
  * registro, asi las estadisticas viejas no pierden el nombre del sector.
  */
+/**
+ * Reordena los motivos de un sector: recibe los ids en el orden nuevo y los
+ * numera de 10 en 10. Va todo junto para que mover un boton sea un solo viaje.
+ */
+const ordenarMotivos = requiere('admin', async ({ res, body }) => {
+  const ids = Array.isArray(body.ids) ? body.ids.map(enteroONull).filter(Boolean) : [];
+  if (!ids.length) return error(res, 400, 'Faltan los motivos a ordenar');
+  const filas = await all(`SELECT id, sector_id FROM motivos WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  if (filas.length !== ids.length || new Set(filas.map((f) => f.sector_id)).size !== 1) {
+    return error(res, 400, 'Los motivos tienen que ser de un mismo sector');
+  }
+  for (const [i, id] of ids.entries()) {
+    await run('UPDATE motivos SET orden = ? WHERE id = ?', [(i + 1) * 10, id]);
+  }
+  json(res, { ok: true });
+});
+
 const desactivar = requiere('admin', async ({ res, params }) => {
   const tabla = params.tabla;
   if (!TABLAS[tabla]) return error(res, 404, 'Catalogo inexistente');
@@ -114,4 +136,4 @@ const desactivar = requiere('admin', async ({ res, params }) => {
   json(res, { ok: true });
 });
 
-module.exports = { catalogos, crear, editar, desactivar };
+module.exports = { catalogos, crear, editar, desactivar, ordenarMotivos };

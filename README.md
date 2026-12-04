@@ -109,9 +109,18 @@ saludo con el nombre de quien entró antes de abrir su pantalla de trabajo.
 Entra la llamada, el operador toca **un solo botón** y la consulta ya quedó
 registrada. Sin formulario, sin guardar, sin confirmar.
 
-- Tablero de botones grandes con los motivos agrupados por sector, más una fila
-  **"Los que más usás"** que se arma sola con los nueve motivos que ese operador
-  más registra.
+- Tablero con **un sector por columna**, para que todo el call center entre en
+  una pantalla sin bajar. Cada sector tiene su color y sus botones lo llevan en
+  el borde. El orden de los botones dentro de cada sector se elige desde
+  *Administración → Motivos* con ▲ ▼ (los nuevos van al final).
+- Arriba, la fila **"Los que más usás"**, con los nueve motivos que ese operador
+  más registró en los últimos 30 días **hasta ayer**: así no cambian de lugar
+  durante el día. Cada uno dice de qué sector es, para no confundir los
+  "Información" de Cortes y de Pagos. Si el puesto tiene 15 motivos o menos (la
+  mesa de informes) la fila no aparece, porque el tablero ya se ve entero.
+- **Buscar escribiendo:** sin hacer clic en ningún lado, se escribe el comienzo
+  del motivo ("sin l", "info pag") y queda marcado; `Enter` lo registra, las
+  flechas eligen entre varios y `Esc` cancela.
 - Arriba, una sola decisión: **Call center** o **Mesa de informes**. Se elige al
   empezar el turno, queda fija y **define qué botones se ven**: cada puesto tiene
   su propio tablero (se configura por sector en Administración). De ahí se deduce el canal (call center →

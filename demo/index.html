@@ -93,19 +93,22 @@ body.sin-ingresar .pie-demo { display: none !important; }
 <main class="pantalla rapido" id="p-rapido">
   <div class="fila" style="align-items:center;gap:.8rem">
     <h1 style="margin:0">Atención rápida</h1>
-    <p class="solo-lectura" style="margin:0">Un toque en el motivo y la consulta queda registrada</p>
+    <p class="solo-lectura" style="margin:0">Un toque en el motivo, o escribí su nombre y Enter</p>
     <span style="flex:1"></span>
+    <span class="solo-lectura" id="puesto-fijo"></span>
     <span class="contador-hoy" id="contador">—</span>
   </div>
 
   <div class="tarjeta canal-barra" style="margin-top:.7rem" id="fila-puesto"></div>
 
-  <section class="tarjeta" style="margin-top:1rem" id="caja-frecuentes">
-    <header><h2>Los que más usás</h2><p>se arma solo con los motivos que más registrás</p></header>
+  <section class="tarjeta caja-frecuentes" id="caja-frecuentes">
+    <header><h2>Los que más usás</h2><p>tus motivos más registrados hasta ayer: no cambian de lugar en el día</p></header>
     <div class="botonera destacada" id="frecuentes"></div>
   </section>
 
-  <div id="sectores"></div>
+  <div class="tablero-sectores" id="sectores"></div>
+
+  <div class="buscador oculto" id="buscador" role="status" aria-live="polite"></div>
 </main>
 
 
@@ -286,6 +289,8 @@ body.sin-ingresar .pie-demo { display: none !important; }
 
 <script type="module">
 /*{{CHARTS}}*/
+
+/*{{BOTONERA}}*/
 
 /*{{DATOS_INFO}}*/
 
