@@ -3,6 +3,7 @@
 const { all, get } = require('../db');
 const { json, hoy, sumarDias } = require('../util');
 const { requiere } = require('../auth');
+const { desahogoActivo } = require('./informacion');
 
 /**
  * Todo lo que necesita la pantalla de atencion rapida en una sola llamada:
@@ -56,6 +57,8 @@ const tablero = requiere('operador', async ({ res, usuario }) => {
     frecuentes: (frecuentes.length ? frecuentes : respaldo).map((f) => f.motivo_id),
     hoy_por_motivo: Object.fromEntries(hoyPorMotivo.map((f) => [f.motivo_id, f.total])),
     hoy: { mias: mias.n, total: totalHoy.n, pendientes: pendientesHoy.n },
+    // El boton de desahogo se ve solo si un administrador lo habilito.
+    desahogo: await desahogoActivo(),
   });
 });
 

@@ -163,8 +163,21 @@ const guardarPrecios = requiere('admin', async ({ res, body, usuario }) => {
 
 const esCallCenter = (u) => u.puesto === 'call_center' || esAdmin(u);
 
+/**
+ * Arranca apagado: solo aparece si un administrador lo prende desde
+ * Administración → Ajustes. Apagado, el servidor tampoco lo cuenta, así no
+ * hay forma de usarlo salteándose la pantalla.
+ */
+async function desahogoActivo() {
+  const fila = await get("SELECT valor FROM meta WHERE clave = 'desahogo_activo'");
+  return !!fila && fila.valor === '1';
+}
+
+const APAGADO = 'El botón está deshabilitado';
+
 const verDesahogo = requiere('operador', async ({ res, usuario }) => {
   if (!esCallCenter(usuario)) return error(res, 403, 'Esto es del call center');
+  if (!await desahogoActivo()) return error(res, 403, APAGADO);
   const hoy = partesFecha().fecha;
   const fila = await get('SELECT veces FROM desahogo WHERE fecha = ?', [hoy]);
   json(res, { fecha: hoy, veces: (fila && fila.veces) || 0 });
@@ -172,6 +185,7 @@ const verDesahogo = requiere('operador', async ({ res, usuario }) => {
 
 const sumarDesahogo = requiere('operador', async ({ res, body, usuario }) => {
   if (!esCallCenter(usuario)) return error(res, 403, 'Esto es del call center');
+  if (!await desahogoActivo()) return error(res, 403, APAGADO);
   // Llega el saldo de varios toques juntos, no uno solo: quien lo aprieta diez
   // veces seguidas genera un pedido y no diez. Solo suma; el numero de un dia
   // no baja nunca.
@@ -184,8 +198,21 @@ const sumarDesahogo = requiere('operador', async ({ res, body, usuario }) => {
   json(res, { fecha: hoy, veces: (fila && fila.veces) || 0 });
 });
 
+/** Ajustes de Administración. Por ahora, solo el botón de desahogo. */
+const verAjustes = requiere('admin', async ({ res }) => {
+  json(res, { desahogo_activo: await desahogoActivo() });
+});
+
+const guardarAjustes = requiere('admin', async ({ res, body }) => {
+  if (body.desahogo_activo !== undefined) {
+    await run("INSERT INTO meta (clave, valor) VALUES ('desahogo_activo', ?) "
+      + 'ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor', [body.desahogo_activo ? '1' : '0']);
+  }
+  json(res, { desahogo_activo: await desahogoActivo() });
+});
+
 module.exports = {
-  verDesahogo, sumarDesahogo,
+  verDesahogo, sumarDesahogo, desahogoActivo, verAjustes, guardarAjustes,
   listarNotas, crearNota, borrarNota,
   listarCortes, crearCorte, borrarCorte,
   listarPuntajes, guardarPuntaje,

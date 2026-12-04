@@ -101,8 +101,9 @@ let desahogoDelta = 0;          // toques que todavia no llegaron al servidor
 let desahogoPendiente = null;
 
 function montarDesahogo() {
-  // Solo en el tablero del call center. Mesa de informes no lo tiene.
-  const suyo = puestoActual === 'call_center';
+  // Solo en el tablero del call center, y solo si un administrador lo
+  // habilitó en Administración → Ajustes. Mesa de informes no lo tiene.
+  const suyo = puestoActual === 'call_center' && !!datos.desahogo;
   $('zona-desahogo').classList.toggle('oculto', !suyo);
   if (!suyo || $('desahogo').dataset.listo) return;
   $('desahogo').dataset.listo = '1';

@@ -59,6 +59,16 @@ export const html = `
     </section>
   </div>
 
+  <section class="tarjeta" style="margin-top:1rem" id="caja-ajustes">
+    <header><h2>Ajustes</h2></header>
+    <label class="fila" style="gap:.5rem;align-items:center;margin:0">
+      <input type="checkbox" id="a-desahogo" style="width:auto;margin:0">
+      <span><b>Botón "Llamadas de idiotas"</b> en el tablero del call center</span></label>
+    <p class="solo-lectura" style="margin:.4rem 0 0">
+      Viene deshabilitado. Mientras esté sin tildar no aparece en ninguna pantalla y
+      no se puede usar.</p>
+  </section>
+
   <section class="tarjeta" style="margin-top:1rem" id="caja-precios">
     <header><h2>Precios de Información útil</h2>
       <p>lo que ve el personal en la solapa Servicios</p></header>
@@ -159,6 +169,7 @@ export async function iniciar(ctx) {
   $('caja-usuarios').classList.toggle('oculto', !puede(usuario, 'admin'));
   $('caja-historico').classList.toggle('oculto', !puede(usuario, 'admin'));
   $('caja-precios').classList.toggle('oculto', !puede(usuario, 'admin'));
+  $('caja-ajustes').classList.toggle('oculto', !puede(usuario, 'admin'));
   await recargar();
 
   if (puede(usuario, 'admin')) {
@@ -167,6 +178,21 @@ export async function iniciar(ctx) {
     $('q-precios').addEventListener('input', pintarPrecios);
     $('solo-editados').addEventListener('change', pintarPrecios);
     $('p-guardar').onclick = guardarPrecios;
+
+    const casilla = $('a-desahogo');
+    get('/api/ajustes').then((a) => { casilla.checked = a.desahogo_activo; }).catch(() => {});
+    casilla.onchange = async () => {
+      try {
+        const a = await put('/api/ajustes', { desahogo_activo: casilla.checked });
+        casilla.checked = a.desahogo_activo;
+        avisar($('aviso'), casilla.checked
+          ? 'Botón habilitado: aparece en el call center al recargar la pantalla.'
+          : 'Botón deshabilitado.', 'ok');
+      } catch (err) {
+        casilla.checked = !casilla.checked;
+        avisar($('aviso'), err.message, 'error');
+      }
+    };
   }
 
   enlazar('form-sector', () => post('/api/catalogos/sectores', {

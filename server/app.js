@@ -80,6 +80,8 @@ const RUTAS = [
 
   ['GET', '/api/desahogo', informacion.verDesahogo],
   ['POST', '/api/desahogo', informacion.sumarDesahogo],
+  ['GET', '/api/ajustes', informacion.verAjustes],
+  ['PUT', '/api/ajustes', informacion.guardarAjustes],
 
   ['GET', '/api/precios/detalle', informacion.detallePrecios],
   ['GET', '/api/precios', informacion.listarPrecios],
