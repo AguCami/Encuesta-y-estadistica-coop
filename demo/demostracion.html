@@ -447,6 +447,22 @@ dialog .pie { padding: .7rem 1rem; border-top: 1px solid var(--border); display:
   grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .3rem;
 }
 
+/*
+ * Con un solo sector (mesa de informes) cada botón tiene su color: se ve en
+ * el borde y en un fondo suave, que es lo que los distingue de un vistazo.
+ * El cuadradito del título sobra: no hay otro sector con qué compararlo.
+ */
+.colores-propios .ficha {
+  background: color-mix(in srgb, var(--color-sector) 11%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--color-sector) 35%, var(--axis));
+  border-left-color: var(--color-sector);
+}
+.colores-propios .ficha:hover {
+  background: color-mix(in srgb, var(--color-sector) 20%, var(--surface-1));
+  border-color: var(--color-sector);
+}
+.tablero-sectores .colores-propios h2::before { display: none; }
+
 /* Cada botón lleva el color de su sector en el borde izquierdo. */
 .ficha { border-left: 4px solid var(--color-sector, var(--axis)); }
 .ficha:hover { border-left-color: var(--color-sector, var(--s1)); }
@@ -1882,10 +1898,17 @@ function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyPorMotiv
   const porId = new Map(sectores.map((s) => [s.id, s]));
   const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
   const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  // Con un solo sector (la mesa de informes) el color por sector pinta todo
+  // igual y no ayuda a encontrar nada: ahí cada botón lleva su propio color,
+  // por su lugar en el tablero, así dos vecinos nunca coinciden.
+  const unSolo = conMotivos.length === 1;
+  const color = (m) => (unSolo
+    ? `var(--s${(delPuesto.indexOf(m) % COLORES_SECTOR) + 1})`
+    : colorDeSector(todosSectores, m.sector_id));
   const opciones = (m, buscable) => ({
     hoy: hoyPorMotivo[m.id] || 0,
     sector: porId.get(m.sector_id),
-    color: colorDeSector(todosSectores, m.sector_id),
+    color: color(m),
     buscable,
   });
 
@@ -1901,7 +1924,7 @@ function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyPorMotiv
     mostrarFrecuentes: listaFrecuentes.length > 0,
     frecuentes: listaFrecuentes.map((m) => fichaHTML(m, opciones(m, false))).join(''),
     sectores: conMotivos.map((s) => `
-      <section class="tarjeta sector-columna" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
+      <section class="tarjeta sector-columna${unSolo ? ' colores-propios' : ''}" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
         <header><h2 title="${escaparBotonera(s.detalle || '')}">${escaparBotonera(s.nombre)}</h2></header>
         <div class="botonera">
           ${delPuesto.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m, opciones(m, true))).join('')}

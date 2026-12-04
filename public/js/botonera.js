@@ -66,10 +66,17 @@ export function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyP
   const porId = new Map(sectores.map((s) => [s.id, s]));
   const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
   const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  // Con un solo sector (la mesa de informes) el color por sector pinta todo
+  // igual y no ayuda a encontrar nada: ahí cada botón lleva su propio color,
+  // por su lugar en el tablero, así dos vecinos nunca coinciden.
+  const unSolo = conMotivos.length === 1;
+  const color = (m) => (unSolo
+    ? `var(--s${(delPuesto.indexOf(m) % COLORES_SECTOR) + 1})`
+    : colorDeSector(todosSectores, m.sector_id));
   const opciones = (m, buscable) => ({
     hoy: hoyPorMotivo[m.id] || 0,
     sector: porId.get(m.sector_id),
-    color: colorDeSector(todosSectores, m.sector_id),
+    color: color(m),
     buscable,
   });
 
@@ -85,7 +92,7 @@ export function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyP
     mostrarFrecuentes: listaFrecuentes.length > 0,
     frecuentes: listaFrecuentes.map((m) => fichaHTML(m, opciones(m, false))).join(''),
     sectores: conMotivos.map((s) => `
-      <section class="tarjeta sector-columna" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
+      <section class="tarjeta sector-columna${unSolo ? ' colores-propios' : ''}" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
         <header><h2 title="${escaparBotonera(s.detalle || '')}">${escaparBotonera(s.nombre)}</h2></header>
         <div class="botonera">
           ${delPuesto.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m, opciones(m, true))).join('')}
