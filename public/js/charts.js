@@ -132,6 +132,21 @@ function tramos(puntos, px, py) {
 }
 
 /**
+ * Los puentes entre tramos: del último punto de uno al primero del siguiente.
+ * Se dibujan punteados y sin relleno, para que la línea se pueda seguir de
+ * punta a punta sin hacer creer que esos días hubo cero consultas.
+ */
+function puentes(partes) {
+  const salida = [];
+  for (let i = 1; i < partes.length; i++) {
+    const a = partes[i - 1][partes[i - 1].length - 1];
+    const b = partes[i][0];
+    salida.push(`M${a[0]},${a[1]} L${b[0]},${b[1]}`);
+  }
+  return salida;
+}
+
+/**
  * Cuántas divisiones lleva el eje para que los números queden redondos:
  * con un tope de 25, cinco divisiones de 5 y no cuatro de 6,25.
  */
@@ -338,17 +353,24 @@ export function lineas(cont, series, opciones = {}) {
       const color = s.color || p.series[si % 8];
       const partes = tramos(s.puntos, px, py);
       const puntos = partes.flat();
+      for (const d of puentes(partes)) {
+        svg.appendChild(el('path', {
+          d, fill: 'none', stroke: color, 'stroke-width': 1.5, 'stroke-dasharray': '3 4', opacity: .55,
+        }));
+      }
+      // El relleno va de punta a punta, también debajo de lo punteado: cortado
+      // en pedazos se leía como manchas sueltas y no como una sola evolución.
+      if (series.length === 1 && puntos.length) {
+        const area = `M${puntos[0][0]},${py(minYv)} ` + puntos.map(([x, y]) => `L${x},${y}`).join(' ')
+          + ` L${puntos[puntos.length - 1][0]},${py(minYv)} Z`;
+        svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
+      }
       for (const tramo of partes) {
-        if (series.length === 1) {
-          const area = `M${tramo[0][0]},${py(minYv)} ` + tramo.map(([x, y]) => `L${x},${y}`).join(' ')
-            + ` L${tramo[tramo.length - 1][0]},${py(minYv)} Z`;
-          svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
-        }
         svg.appendChild(el('path', {
           d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
           fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
         }));
-        // Un día suelto entre dos sin atención no forma línea: se marca con un punto.
+        // Un día suelto entre dos sin atención no forma tramo: se marca con un punto.
         if (tramo.length === 1 && n > 14) {
           svg.appendChild(el('circle', { cx: tramo[0][0], cy: tramo[0][1], r: 2.5, fill: color }));
         }
@@ -451,11 +473,20 @@ export function multiplos(cont, series, opciones = {}) {
       svg.appendChild(el('line', {
         x1: m.left, x2: m.left + w, y1: py(0), y2: py(0), stroke: p.grid, 'stroke-width': 1,
       }));
-      for (const tramo of tramos(s.puntos, px, py)) {
+      const partesM = tramos(s.puntos, px, py);
+      for (const d of puentes(partesM)) {
         svg.appendChild(el('path', {
-          d: `M${tramo[0][0]},${py(0)} ${tramo.map(([x, y]) => `L${x},${y}`).join(' ')} L${tramo[tramo.length - 1][0]},${py(0)} Z`,
+          d, fill: 'none', stroke: color, 'stroke-width': 1.25, 'stroke-dasharray': '2 3', opacity: .55,
+        }));
+      }
+      const todosM = partesM.flat();
+      if (todosM.length) {
+        svg.appendChild(el('path', {
+          d: `M${todosM[0][0]},${py(0)} ${todosM.map(([x, y]) => `L${x},${y}`).join(' ')} L${todosM[todosM.length - 1][0]},${py(0)} Z`,
           fill: color, opacity: .12,
         }));
+      }
+      for (const tramo of partesM) {
         svg.appendChild(el('path', {
           d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
           fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round',

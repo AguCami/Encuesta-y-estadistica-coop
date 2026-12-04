@@ -695,7 +695,7 @@ function pintarPanel() {
   enlazarIrAConsultas($('kpis'), irAConsultas);
   enlazarIrAConsultas($('cambios'), irAConsultas);
 
-  $('sub-evolucion').textContent = `${fechaLarga(d.periodo.desde)} — ${fechaLarga(d.periodo.hasta)}`;
+  $('sub-evolucion').textContent = subtituloEvolucion(d, fechaLarga);
 
   const gran = d.periodo.granularidad;
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
