@@ -28,6 +28,8 @@ const demo = leer('demo/demo.js');
 
 // La botonera de Atención rápida también es la misma de la aplicación.
 const botonera = leer('public/js/botonera.js').replace(/^export /gm, '');
+// Y las piezas del panel de estadísticas (resumen, qué cambió, tabla por sector).
+const panelComun = leer('public/js/panel-comun.js').replace(/^export /gm, '');
 
 // El juego escondido va incrustado: en la demostración no hay servidor del
 // que descargarlo cuando alguien escribe la palabra.
@@ -44,6 +46,7 @@ const salida = leer('demo/index.html')
   .replace('/*{{CSS}}*/', () => css)
   .replace('/*{{CHARTS}}*/', () => charts)
   .replace('/*{{BOTONERA}}*/', () => botonera)
+  .replace('/*{{PANEL_COMUN}}*/', () => panelComun)
   .replace('/*{{DATOS_INFO}}*/', () => datosInfo)
   .replace('/*{{PACMAN}}*/', () => pacman)
   .replace('/*{{PELOTAS}}*/', () => pelotas)

@@ -290,19 +290,31 @@ function estadisticas() {
   const cuenta = (fn) => filas.filter(fn).length;
   const conDuracion = filas.filter((c) => c.duracion_seg > 0);
 
-  const anterior = (() => {
-    const hastaPrev = sumarDias(desde, -1);
-    const desdePrev = sumarDias(hastaPrev, -(dias - 1));
-    return CONSULTAS.filter((c) => c.fecha >= desdePrev && c.fecha <= hastaPrev
-      && (!filtro.sector_id || c.sector_id === Number(filtro.sector_id))).length;
+  // El período anterior de igual largo, con los mismos filtros: el total y
+  // también sector por sector y motivo por motivo.
+  const previo = (() => {
+    const hasta = sumarDias(desde, -1);
+    const desdeP = sumarDias(hasta, -(dias - 1));
+    const filasPrev = CONSULTAS.filter((c) => c.fecha >= desdeP && c.fecha <= hasta
+      && (!filtro.puesto || c.puesto === filtro.puesto)
+      && (!filtro.sector_id || c.sector_id === Number(filtro.sector_id)));
+    return {
+      desde: desdeP, hasta, total: filasPrev.length,
+      dias: new Set(filasPrev.map((c) => c.fecha)).size,
+      sectores: agrupar(filasPrev, (c) => c.sector_id),
+      motivos: agrupar(filasPrev, (c) => c.motivo_id),
+    };
   })();
+  const anterior = previo.total;
 
   const porSector = SECTORES.map((s) => {
     const dell = filas.filter((c) => c.sector_id === s.id);
     const conDur = dell.filter((c) => c.duracion_seg > 0);
     const primer = dell.filter((c) => c.primer_contacto).length;
+    const antes = previo.sectores.get(s.id) || 0;
     return {
-      id: s.id, nombre: s.nombre, total: dell.length,
+      id: s.id, nombre: s.nombre, total: dell.length, anterior: antes,
+      variacion_pct: antes ? redondear(((dell.length - antes) / antes) * 100, 1) : null,
       pendientes: dell.filter((c) => c.estado === 'pendiente').length,
       derivadas: dell.filter((c) => c.estado === 'derivada').length,
       reclamos: dell.filter((c) => c.estado === 'reclamo').length,
@@ -322,11 +334,14 @@ function estadisticas() {
   }
   const porMotivo = [...porMotivoFilas].map(([id, cs]) => {
     const m = motivoDe(id);
+    const antes = previo.motivos.get(id) || 0;
     return {
       id,
       nombre: m.nombre,
       sector: sectorDe(m.sector_id).nombre,
       total: cs.length,
+      anterior: antes,
+      variacion_pct: antes ? redondear(((cs.length - antes) / antes) * 100, 1) : null,
       pendientes: cs.filter((c) => c.estado === 'pendiente').length,
       derivadas: cs.filter((c) => c.estado === 'derivada').length,
       reclamos: cs.filter((c) => c.estado === 'reclamo').length,
@@ -356,12 +371,18 @@ function estadisticas() {
     .map(([id, n]) => ({ id, nombre: LOCALIDADES.find((l) => l.id === id).nombre, total: n }))
     .sort((a, b) => b.total - a.total);
 
+  // Los días (o semanas) en que no se atendió quedan en null: la línea se
+  // corta ahí en vez de caer a cero. Se mira toda la atención, no solo lo
+  // filtrado: un día atendido sin consultas del sector elegido vale cero.
+  const atendidos = new Set(CONSULTAS.filter((c) => c.fecha >= desde && c.fecha <= HOY)
+    .map((c) => inicioPeriodo(c.fecha, gran)));
   const porFecha = agrupar(filas, (c) => inicioPeriodo(c.fecha, gran));
-  const serie = [];
+  const periodos = [];
   const fin = inicioPeriodo(HOY, gran);
-  for (let f = inicioPeriodo(desde, gran); f <= fin; f = siguientePeriodo(f, gran)) {
-    serie.push({ fecha: f, total: porFecha.get(f) || 0 });
-  }
+  for (let f = inicioPeriodo(desde, gran); f <= fin; f = siguientePeriodo(f, gran)) periodos.push(f);
+  const serie = periodos.map((f) => ({ fecha: f, total: atendidos.has(f) ? (porFecha.get(f) || 0) : null }));
+  const diasPorDow = [...agrupar([...new Set(filas.map((c) => c.fecha))].map((f) => ({ f, dow: diaSemana(f) })),
+    (x) => x.dow)].map(([dow, n]) => ({ dow, dias: n }));
 
   const heatmap = [...agrupar(filas, (c) => `${c.dow}|${c.hora}`)]
     .map(([k, total]) => ({ dow: Number(k.split('|')[0]), hora: Number(k.split('|')[1]), total }));
@@ -370,7 +391,9 @@ function estadisticas() {
   const serieSector = [];
   for (const sid of topSectores) {
     const delSector = agrupar(filas.filter((c) => c.sector_id === sid), (c) => inicioPeriodo(c.fecha, gran));
-    for (const [fecha, tot] of delSector) serieSector.push({ sector_id: sid, fecha, total: tot });
+    for (const f of periodos) {
+      serieSector.push({ sector_id: sid, fecha: f, total: atendidos.has(f) ? (delSector.get(f) || 0) : null });
+    }
   }
 
   return {
@@ -388,7 +411,14 @@ function estadisticas() {
       duracion_prom_min: conDuracion.length
         ? redondear(conDuracion.reduce((a, c) => a + c.duracion_seg, 0) / conDuracion.length / 60, 1) : null,
       variacion_pct: anterior ? redondear(((total - anterior) / anterior) * 100, 1) : null,
+      anterior,
+      periodo_anterior: { desde: previo.desde, hasta: previo.hasta, dias_con_atencion: previo.dias },
     },
+    motivos_sin_consultas: [...previo.motivos].filter(([id]) => !porMotivoFilas.has(id)).map(([id, n]) => ({
+      id, nombre: motivoDe(id).nombre, sector: sectorDe(motivoDe(id).sector_id).nombre,
+      total: 0, anterior: n, variacion_pct: -100,
+    })),
+    dias_por_dow: diasPorDow,
     por_sector: porSector,
     por_motivo: porMotivo,
     por_canal: porCanal,
@@ -586,6 +616,24 @@ function pintarConsultas() {
   montarFiltros($('c-filtros'), pintarConsultas);
   const busqueda = $('c-buscar').value.trim().toLowerCase();
   let filas = consultasFiltradas().slice().reverse();
+
+  // Si se llegó tocando algo del panel, se ven solo esas consultas, y se dice cuáles.
+  const caja = $('c-desde-panel');
+  caja.classList.toggle('oculto', !desdePanel);
+  if (desdePanel) {
+    const x = desdePanel;
+    if (x.estado) filas = filas.filter((c) => c.estado === x.estado);
+    if (x.sector_id) filas = filas.filter((c) => c.sector_id === Number(x.sector_id));
+    if (x.motivo_id) filas = filas.filter((c) => c.motivo_id === Number(x.motivo_id));
+    const partes = [
+      x.motivo_id && `motivo <b>${escapar(motivoDe(Number(x.motivo_id)).nombre)}</b>`,
+      x.sector_id && `sector <b>${escapar(sectorDe(Number(x.sector_id)).nombre)}</b>`,
+      x.estado && `<b>${escapar(etiquetaEstado(x.estado).toLowerCase())}</b>`,
+    ].filter(Boolean);
+    caja.innerHTML = `<span class="chip">Desde Estadísticas: ${partes.join(' · ')}</span>
+      <button type="button" class="chico" id="c-quitar">Quitar</button>`;
+    $('c-quitar').onclick = () => { desdePanel = null; pintarConsultas(); };
+  }
   if (busqueda) {
     filas = filas.filter((c) => {
       const m = c.motivo_id ? motivoDe(c.motivo_id).nombre : '';
@@ -621,36 +669,31 @@ function pintarConsultas() {
 
 // ------------------------------------------------------- pantalla panel ---
 
+/**
+ * Ir al listado con las consultas de lo que se tocó en el panel: el mismo
+ * período y puesto, más un estado, un sector o un motivo.
+ */
+let desdePanel = null;
+function irAConsultas(extra) {
+  desdePanel = extra;
+  ir('consultas');
+}
+
 function pintarPanel() {
   montarFiltros($('p-filtros'), pintarPanel);
   $('caja-puesto').classList.toggle('oculto', !!filtro.puesto);
   const d = estadisticas();
-  const r = d.resumen;
+  const comparable = !!d.resumen.anterior;
 
-  const variacion = r.variacion_pct === null ? ''
-    : `<span class="${r.variacion_pct >= 0 ? 'sube' : 'baja'}">${r.variacion_pct >= 0 ? '▲' : '▼'} ${dec(Math.abs(r.variacion_pct))}%</span> vs. período anterior`;
-
-  // Los dias sin ninguna consulta son feriados o fin de semana: no cuentan.
-  const diasAtendidos = (x) => {
-    const n = x.periodo.dias_con_atencion;
-    if (!n) return 'sin atención en el período';
-    const texto = `${num(n)} día${n === 1 ? '' : 's'} con atención`;
-    return n === x.periodo.dias ? texto : `${texto} de ${num(x.periodo.dias)}`;
-  };
-
-  $('kpis').innerHTML = `
-    <div class="kpi"><div class="etiqueta">Consultas</div>
-      <div class="valor">${num(r.total)}</div>
-      <div class="pie">${variacion || diasAtendidos(d)}</div></div>
-    <div class="kpi"><div class="etiqueta">Promedio por día</div>
-      <div class="valor">${dec(r.promedio_dia)}</div>
-      <div class="pie">sobre ${diasAtendidos(d)}</div></div>
-    <div class="kpi"><div class="etiqueta">Solucionadas</div>
-      <div class="valor">${pct(r.pct_primer_contacto)}</div>
-      <div class="pie">${num(r.resueltas)} resueltas en el momento</div></div>
-    <div class="kpi"><div class="etiqueta">Sin solucionar</div>
-      <div class="valor">${num(r.pendientes)}</div>
-      <div class="pie">${pct(r.pct_pendientes)} del total</div></div>`;
+  $('kpis').innerHTML = kpisHTML(d);
+  $('resumen-escrito').innerHTML = resumenHTML(d);
+  $('cambios').innerHTML = cambiosHTML(d);
+  const pa = d.resumen.periodo_anterior;
+  $('sub-cambios').innerHTML = `los motivos con más diferencia contra el ${fechaLarga(pa.desde)} al ${fechaLarga(pa.hasta)}`
+    + diasDistintos(d)
+    + '<span class="no-imprimir"> · tocá uno para ver sus consultas</span>';
+  enlazarIrAConsultas($('kpis'), irAConsultas);
+  enlazarIrAConsultas($('cambios'), irAConsultas);
 
   $('sub-evolucion').textContent = `${fechaLarga(d.periodo.desde)} — ${fechaLarga(d.periodo.hasta)}`;
 
@@ -670,30 +713,22 @@ function pintarPanel() {
   lineas($('g-evolucion'), [{ nombre: 'Consultas', puntos: d.serie.map((s) => ({ x: s.fecha, y: s.total })) }],
     { alto: 250, etiquetaX });
 
-  barras($('g-sector'), d.por_sector.map((s) => ({
-    etiqueta: s.nombre, valor: s.total,
-    detalle: `${pct(s.pct)} del total · ${pct(s.pct_primer_contacto)} al 1er contacto`,
-  })));
-
   const p = paleta();
-  // El mismo corte por resultado para los sectores y para los motivos.
-  const NOMBRE_PARTE = {
-    pendiente: 'Otros', derivada: 'Derivada', reclamo: 'Reclamo generado', resuelta: 'Solucionadas',
-  };
-  const partesDe = (s) => [
-    { estado: 'pendiente', valor: s.pendientes || 0 },
-    { estado: 'derivada', valor: s.derivadas || 0 },
-    { estado: 'reclamo', valor: s.reclamos || 0 },
-    { estado: 'resuelta', valor: s.total - (s.derivadas || 0) - (s.pendientes || 0) - (s.reclamos || 0) },
-  ].map((x) => ({ ...x, nombre: NOMBRE_PARTE[x.estado], color: p.estado[x.estado] }));
+  const nota = (fila) => (comparable ? textoVariacion(fila.total, fila.anterior || 0) : '');
+  apiladas($('g-estado-sector'), d.por_sector.map((s) => ({
+    id: s.id,
+    etiqueta: s.nombre,
+    detalle: `${pct(s.pct)} del total${comparable ? ` · antes ${num(s.anterior || 0)}` : ''}`,
+    nota: nota(s),
+    partes: partesResultado(s, p.estado),
+  })), {
+    leyenda: leyendaResultado(d.por_sector, p.estado),
+    alClic: (fila, parte) => irAConsultas({ sector_id: fila.id, estado: parte.estado }),
+  });
+  $('sub-sector').innerHTML = `cuánto recibe cada uno y qué parte se resolvió en el momento${
+    comparable ? ' · al lado, el cambio contra el período anterior' : ''}`
+    + '<span class="no-imprimir"> · tocá una barra para ver esas consultas</span>';
 
-  const usadosSector = new Set();
-  for (const s of d.por_sector) for (const x of partesDe(s)) if (x.valor) usadosSector.add(x.estado);
-  apiladas($('g-estado-sector'), d.por_sector.map((s) => ({ etiqueta: s.nombre, partes: partesDe(s) })),
-    { leyenda: partesDe(d.por_sector[0] || { total: 0 }).filter((x) => usadosSector.has(x.estado)) });
-
-  const usadosMotivo = new Set();
-  for (const m of d.por_motivo) for (const x of partesDe(m)) if (x.valor) usadosMotivo.add(x.estado);
   const repetidos = new Set();
   const vistos = new Set();
   for (const m of d.por_motivo) {
@@ -701,13 +736,15 @@ function pintarPanel() {
     vistos.add(m.nombre);
   }
   apiladas($('g-motivos'), d.por_motivo.map((m) => ({
+    id: m.id,
     etiqueta: repetidos.has(m.nombre) && m.sector ? `${m.nombre} (${m.sector})` : m.nombre,
-    detalle: m.sector || '',
-    partes: partesDe(m),
+    detalle: `${m.sector || ''}${comparable ? ` · antes ${num(m.anterior || 0)}` : ''}`,
+    nota: nota(m),
+    partes: partesResultado(m, p.estado),
   })), {
     maxEtiqueta: 38,
-    leyenda: partesDe(d.por_motivo[0] || { total: 0, derivadas: 0, pendientes: 0, reclamos: 0 })
-      .filter((x) => usadosMotivo.has(x.estado)),
+    leyenda: leyendaResultado(d.por_motivo, p.estado),
+    alClic: (fila, parte) => irAConsultas({ motivo_id: fila.id, estado: parte.estado }),
   });
   const subMotivos = $('sub-motivos');
   if (subMotivos) {
@@ -725,24 +762,12 @@ function pintarPanel() {
   const fechas = d.serie.map((s) => s.fecha);
   const seriesSector = [...new Set(d.serie_sector.map((s) => s.sector_id))].map((id) => {
     const mapa = new Map(d.serie_sector.filter((s) => s.sector_id === id).map((s) => [s.fecha, s.total]));
-    return { nombre: sectorDe(id).nombre, puntos: fechas.map((f) => ({ x: f, y: mapa.get(f) || 0 })) };
+    return { nombre: sectorDe(id).nombre, puntos: fechas.map((f) => ({ x: f, y: mapa.has(f) ? mapa.get(f) : 0 })) };
   });
   multiplos($('g-sector-tiempo'), seriesSector, { etiquetaX });
 
-  $('t-sector').innerHTML = `
-    <table>
-      <thead><tr><th>Sector</th><th class="num">Consultas</th><th class="num">%</th>
-        <th class="num">Solucionadas</th><th class="num">Sin solucionar</th></tr></thead>
-      <tbody>${d.por_sector.map((s) => `
-        <tr><td>${escapar(s.nombre)}</td>
-            <td class="num">${num(s.total)}</td>
-            <td class="num">${pct(s.pct)}</td>
-            <td class="num">${pct(s.pct_primer_contacto)}</td>
-            <td class="num">${num(s.pendientes)}</td>
-            </tr>`).join('')
-    || '<tr><td colspan="6" class="vacio">Sin datos</td></tr>'}
-      </tbody>
-    </table>`;
+  $('t-sector').innerHTML = tablaSectoresHTML(d);
+  enlazarIrAConsultas($('t-sector'), irAConsultas);
 
   $('t-operador').innerHTML = `
     <table>
@@ -781,7 +806,7 @@ function ir(pantalla) {
 }
 
 document.querySelectorAll('#nav a').forEach((a) => {
-  a.onclick = () => ir(a.dataset.ir);
+  a.onclick = () => { desdePanel = null; ir(a.dataset.ir); };
 });
 
 $('c-buscar').oninput = () => pintarConsultas();

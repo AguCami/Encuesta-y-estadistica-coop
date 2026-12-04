@@ -111,6 +111,35 @@ function responsivo(cont, dibujar) {
   window.addEventListener('tema-cambiado', cont._tema);
 }
 
+/**
+ * Los tramos de una línea que tienen valor. Un punto null es un día sin
+ * atención: la línea se corta ahí en vez de caer a cero.
+ * Devuelve listas de [x, y] ya en pixeles.
+ */
+function tramos(puntos, px, py) {
+  const salida = [];
+  let actual = [];
+  puntos.forEach((pt, i) => {
+    if (pt.y === null || pt.y === undefined) {
+      if (actual.length) salida.push(actual);
+      actual = [];
+      return;
+    }
+    actual.push([px(i), py(pt.y)]);
+  });
+  if (actual.length) salida.push(actual);
+  return salida;
+}
+
+/**
+ * Cuántas divisiones lleva el eje para que los números queden redondos:
+ * con un tope de 25, cinco divisiones de 5 y no cuatro de 6,25.
+ */
+function divisiones(max) {
+  for (const n of [4, 5, 3, 6]) if (Number.isInteger(max / n)) return n;
+  return 4;
+}
+
 function escalaLinda(max) {
   if (max <= 5) return Math.max(1, Math.ceil(max));
   const exp = Math.pow(10, Math.floor(Math.log10(max)));
@@ -128,7 +157,7 @@ function escalaLinda(max) {
  */
 export function barras(cont, datos, opciones = {}) {
   if (!datos || !datos.length) return vacio(cont);
-  const { color, sufijo = '', maxEtiqueta = 26, alturaBarra = 16, escala } = opciones;
+  const { color, sufijo = '', maxEtiqueta = 26, alturaBarra = 16, escala, alClic } = opciones;
 
   responsivo(cont, (ancho) => {
     const p = paleta();
@@ -157,7 +186,8 @@ export function barras(cont, datos, opciones = {}) {
       svg.appendChild(el('rect', { x: x0, y, width: util, height: alturaBarra, rx: 4, fill: p.grid, opacity: .45 }));
 
       const barra = el('rect', { x: x0, y, width: w, height: alturaBarra, rx: 4, fill: tinta });
-      barra.style.cursor = 'default';
+      barra.style.cursor = alClic ? 'pointer' : 'default';
+      if (alClic) barra.addEventListener('click', () => { ocultarTip(); alClic(d); });
       barra.addEventListener('mousemove', (e) => mostrarTip(e,
         `<b>${esc(d.etiqueta)}</b><br>${fmt.format(d.valor)}${sufijo}${d.detalle ? `<br><span style="color:var(--muted)">${esc(d.detalle)}</span>` : ''}`));
       barra.addEventListener('mouseleave', ocultarTip);
@@ -194,7 +224,8 @@ export function apiladas(cont, datos, opciones = {}) {
     const alturaBarra = 18, gap = 12;
     const alto = datos.length * (alturaBarra + gap) + 6;
     const x0 = anchoEtiqueta + 10;
-    const util = Math.max(40, ancho - x0 - 52);
+    // Con notas al lado del total hace falta más lugar a la derecha.
+    const util = Math.max(40, ancho - x0 - (datos.some((d) => d.nota) ? 110 : 52));
     const max = Math.max(...datos.map((d) => d.partes.reduce((a, b) => a + b.valor, 0)), 1);
 
     const svg = el('svg', { class: 'viz', width: ancho, height: alto, viewBox: `0 0 ${ancho} ${alto}` });
@@ -218,6 +249,10 @@ export function apiladas(cont, datos, opciones = {}) {
           + `<br>${esc(s.nombre)}: ${fmt.format(s.valor)} (${Math.round(s.valor / total * 100)}%)`
           + `<br><span style="color:var(--muted)">${fmt.format(total)} en total</span>`));
         r.addEventListener('mouseleave', ocultarTip);
+        if (opciones.alClic) {
+          r.style.cursor = 'pointer';
+          r.addEventListener('click', () => { ocultarTip(); opciones.alClic(d, s); });
+        }
         svg.appendChild(r);
         x += w;
       });
@@ -226,6 +261,13 @@ export function apiladas(cont, datos, opciones = {}) {
         x: x + 7, y: y + alturaBarra / 2 + 4, 'font-size': 12.5, fill: p.ink,
         'font-weight': 600, 'font-variant-numeric': 'tabular-nums',
       }, fmt.format(total)));
+      // Un dato al lado del total (por ejemplo, cuánto cambió): más chico y apagado.
+      if (d.nota) {
+        svg.appendChild(el('text', {
+          x: x + 7 + String(fmt.format(total)).length * 8 + 6, y: y + alturaBarra / 2 + 4,
+          'font-size': 11.5, fill: d.notaColor || p.muted, 'font-variant-numeric': 'tabular-nums',
+        }, d.nota));
+      }
     });
 
     const caja = document.createElement('div');
@@ -268,7 +310,7 @@ export function lineas(cont, series, opciones = {}) {
     const svg = el('svg', { class: 'viz', width: ancho, height: altoTotal, viewBox: `0 0 ${ancho} ${altoTotal}` });
 
     // grilla horizontal (hairline, recesiva)
-    const pasos = 4;
+    const pasos = divisiones(maxY - minYv);
     for (let i = 0; i <= pasos; i++) {
       const v = minYv + ((maxY - minYv) * i) / pasos;
       const y = py(v);
@@ -294,16 +336,23 @@ export function lineas(cont, series, opciones = {}) {
 
     series.forEach((s, si) => {
       const color = s.color || p.series[si % 8];
-      const puntos = s.puntos.map((pt, i) => [px(i), py(pt.y)]);
-      if (series.length === 1) {
-        const area = `M${puntos[0][0]},${py(minYv)} ` + puntos.map(([x, y]) => `L${x},${y}`).join(' ')
-          + ` L${puntos[puntos.length - 1][0]},${py(minYv)} Z`;
-        svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
+      const partes = tramos(s.puntos, px, py);
+      const puntos = partes.flat();
+      for (const tramo of partes) {
+        if (series.length === 1) {
+          const area = `M${tramo[0][0]},${py(minYv)} ` + tramo.map(([x, y]) => `L${x},${y}`).join(' ')
+            + ` L${tramo[tramo.length - 1][0]},${py(minYv)} Z`;
+          svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
+        }
+        svg.appendChild(el('path', {
+          d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
+          fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+        }));
+        // Un día suelto entre dos sin atención no forma línea: se marca con un punto.
+        if (tramo.length === 1 && n > 14) {
+          svg.appendChild(el('circle', { cx: tramo[0][0], cy: tramo[0][1], r: 2.5, fill: color }));
+        }
       }
-      svg.appendChild(el('path', {
-        d: `M${puntos.map(([x, y]) => `${x},${y}`).join(' L')}`,
-        fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
-      }));
       if (n <= 14) {
         puntos.forEach(([x, y]) => {
           svg.appendChild(el('circle', { cx: x, cy: y, r: 4, fill: color, stroke: p.superficie, 'stroke-width': 2 }));
@@ -336,7 +385,7 @@ export function lineas(cont, series, opciones = {}) {
         const pt = s.puntos[i];
         return `<span style="display:inline-flex;align-items:center;gap:.35rem">
           <i style="width:9px;height:9px;border-radius:3px;background:${s.color || p.series[si % 8]};display:inline-block"></i>
-          ${esc(s.nombre)}: <b>${pt && pt.y !== null ? fmt.format(pt.y) + sufijo : '—'}</b></span>`;
+          ${esc(s.nombre)}: <b>${pt && pt.y !== null ? fmt.format(pt.y) + sufijo : 'sin atención'}</b></span>`;
       }).join('<br>');
       mostrarTip(e, `<b>${esc(etiquetaX(ejeX[i], true))}</b><br>${filas}`);
     });
@@ -375,7 +424,7 @@ export function multiplos(cont, series, opciones = {}) {
     const p = paleta();
     const columnas = Math.max(1, Math.min(3, Math.floor(ancho / 260)));
     const anchoCelda = Math.floor(ancho / columnas) - 12;
-    const max = Math.max(...series.flatMap((s) => s.puntos.map((pt) => pt.y)), 1);
+    const max = Math.max(...series.flatMap((s) => s.puntos.map((pt) => pt.y || 0)), 1);
 
     const grilla = document.createElement('div');
     grilla.style.display = 'grid';
@@ -390,7 +439,7 @@ export function multiplos(cont, series, opciones = {}) {
       const n = s.puntos.length;
       const px = (i) => m.left + (n === 1 ? w / 2 : (i / (n - 1)) * w);
       const py = (v) => m.top + h - (v / max) * h;
-      const total = s.puntos.reduce((a, b) => a + b.y, 0);
+      const total = s.puntos.reduce((a, b) => a + (b.y || 0), 0);
 
       const celda = document.createElement('div');
       celda.innerHTML = `<div style="font-size:.8rem;font-weight:600;display:flex;gap:.4rem;align-items:center">
@@ -402,15 +451,16 @@ export function multiplos(cont, series, opciones = {}) {
       svg.appendChild(el('line', {
         x1: m.left, x2: m.left + w, y1: py(0), y2: py(0), stroke: p.grid, 'stroke-width': 1,
       }));
-      const puntos = s.puntos.map((pt, i) => [px(i), py(pt.y)]);
-      svg.appendChild(el('path', {
-        d: `M${puntos[0][0]},${py(0)} ${puntos.map(([x, y]) => `L${x},${y}`).join(' ')} L${puntos[n - 1][0]},${py(0)} Z`,
-        fill: color, opacity: .12,
-      }));
-      svg.appendChild(el('path', {
-        d: `M${puntos.map(([x, y]) => `${x},${y}`).join(' L')}`,
-        fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round',
-      }));
+      for (const tramo of tramos(s.puntos, px, py)) {
+        svg.appendChild(el('path', {
+          d: `M${tramo[0][0]},${py(0)} ${tramo.map(([x, y]) => `L${x},${y}`).join(' ')} L${tramo[tramo.length - 1][0]},${py(0)} Z`,
+          fill: color, opacity: .12,
+        }));
+        svg.appendChild(el('path', {
+          d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
+          fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round',
+        }));
+      }
 
       const marca = el('circle', { r: 4, fill: color, stroke: p.superficie, 'stroke-width': 2, opacity: 0 });
       svg.appendChild(marca);
@@ -418,8 +468,11 @@ export function multiplos(cont, series, opciones = {}) {
       captura.addEventListener('mousemove', (e) => {
         const caja = svg.getBoundingClientRect();
         const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - caja.left - m.left) / w) * (n - 1))));
-        marca.setAttribute('cx', px(i)); marca.setAttribute('cy', py(s.puntos[i].y)); marca.setAttribute('opacity', 1);
-        mostrarTip(e, `<b>${esc(s.nombre)}</b><br>${esc(etiquetaX(s.puntos[i].x, true))}: <b>${fmt.format(s.puntos[i].y)}</b>`);
+        const y = s.puntos[i].y;
+        marca.setAttribute('cx', px(i)); marca.setAttribute('cy', py(y || 0));
+        marca.setAttribute('opacity', y === null ? 0 : 1);
+        mostrarTip(e, `<b>${esc(s.nombre)}</b><br>${esc(etiquetaX(s.puntos[i].x, true))}: <b>${
+          y === null ? 'sin atención' : fmt.format(y)}</b>`);
       });
       captura.addEventListener('mouseleave', () => { ocultarTip(); marca.setAttribute('opacity', 0); });
       svg.appendChild(captura);

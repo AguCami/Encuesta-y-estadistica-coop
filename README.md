@@ -157,8 +157,20 @@ El panel que mira la gerencia o el consejo:
   mes en el histórico, para que el gráfico se siga leyendo.
 - **KPIs**: total, promedio por día, % resuelto en el primer contacto, pendientes,
   duración promedio, conformidad, y la variación contra el período anterior.
-- Evolución diaria, ranking por sector, **cómo se cierra** cada consulta por sector,
-  motivos más consultados, canal, puesto, localidad.
+- **En pocas palabras**: tres a seis frases armadas con los datos (cuánto entró,
+  qué sector y qué motivo pesaron más, cuánto quedó sin solucionar, la franja
+  pico y lo que más creció). Sale también en la versión impresa.
+- **Qué cambió**: los motivos que más subieron y más bajaron contra el período
+  anterior de igual largo, con la cantidad de antes y la de ahora. Si los dos
+  períodos no tuvieron los mismos días con atención, lo dice.
+- Evolución diaria: los días sin atención (domingos, feriados) quedan como un
+  hueco en la línea y no como una caída a cero.
+- Consultas por sector y por motivo en una barra que dice también **cómo se
+  cerraron** (solucionadas / sin solucionar), con el cambio contra el período
+  anterior al lado. Además canal, puesto y localidad.
+- **Todo lleva al listado**: tocar "Sin solucionar", una barra, un renglón de
+  "Qué cambió" o un número de la tabla abre *Consultas* con esas consultas,
+  en el mismo período y puesto. La flecha atrás vuelve al panel.
 - **Mapa de demanda por día y hora** — el insumo para armar turnos.
 - Un mini gráfico por sector con la misma escala (evolución comparada).
 - Tablas con los mismos números, para leer o copiar.

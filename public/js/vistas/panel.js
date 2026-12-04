@@ -24,20 +24,24 @@ export const html = `
   <div class="kpis" id="kpis" style="margin:1rem 0"></div>
 
   <section class="tarjeta">
+    <header><h2>En pocas palabras</h2><p>lo principal del período</p></header>
+    <div id="resumen-escrito"></div>
+  </section>
+
+  <section class="tarjeta" style="margin-top:1rem">
     <header><h2 id="titulo-evolucion">Evolución diaria</h2><p id="sub-evolucion"></p></header>
     <div id="g-evolucion"></div>
   </section>
 
-  <div class="grilla g2" style="margin-top:1rem">
-    <section class="tarjeta">
-      <header><h2>Consultas por sector</h2><p>quién recibe la demanda</p></header>
-      <div id="g-sector"></div>
-    </section>
-    <section class="tarjeta">
-      <header><h2>Resultado por sector</h2><p>qué parte se resolvió en el momento</p></header>
-      <div id="g-estado-sector"></div>
-    </section>
-  </div>
+  <section class="tarjeta" style="margin-top:1rem">
+    <header><h2>Qué cambió</h2><p id="sub-cambios">los motivos con más diferencia contra el período anterior</p></header>
+    <div id="cambios"></div>
+  </section>
+
+  <section class="tarjeta" style="margin-top:1rem">
+    <header><h2>Consultas por sector</h2><p id="sub-sector">cuánto recibe cada uno y qué parte se resolvió en el momento</p></header>
+    <div id="g-estado-sector"></div>
+  </section>
 
   <section class="tarjeta parte" style="margin-top:1rem">
     <header><h2>Motivos consultados</h2><p id="sub-motivos">qué se pregunta y qué parte se resolvió en el momento</p></header>
@@ -89,6 +93,10 @@ import {
   escapar, num, dec, pct, fechaLarga, hoyISO, etiquetaEstado, etiquetaPuesto,
 } from '/js/api.js';
 import { barras, apiladas, lineas, multiplos, calor, paleta, DIAS } from '/js/charts.js';
+import {
+  kpisHTML, resumenHTML, cambiosHTML, tablaSectoresHTML, partesResultado, leyendaResultado,
+  textoVariacion, enlazarIrAConsultas, diasDistintos,
+} from '/js/panel-comun.js';
 
 const $ = (id) => document.getElementById(id);
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -282,25 +290,30 @@ function diasAtendidos(d) {
   return n === d.periodo.dias ? texto : `${texto} de ${num(d.periodo.dias)}`;
 }
 
+/**
+ * Ir al listado de Consultas con las consultas de lo que se tocó: el mismo
+ * período y los mismos filtros del panel, más lo de `extra` (un estado, un
+ * sector, un motivo). La flecha atrás del navegador vuelve al panel.
+ */
+function irAConsultas(extra) {
+  const pedido = { ...paraPedir(filtros), ...extra };
+  history.pushState({}, '', `/consultas?${qs(pedido)}`);
+  dispatchEvent(new PopStateEvent('popstate'));
+}
+
 function pintar(d) {
   ultimoPanel = d;
-  const r = d.resumen;
-  const variacion = r.variacion_pct === null ? ''
-    : `<span class="${r.variacion_pct >= 0 ? 'sube' : 'baja'}">${r.variacion_pct >= 0 ? '▲' : '▼'} ${dec(Math.abs(r.variacion_pct))}%</span> vs. período anterior`;
+  const comparable = !!d.resumen.anterior;
 
-  $('kpis').innerHTML = `
-    <div class="kpi"><div class="etiqueta">Consultas</div>
-      <div class="valor">${num(r.total)}</div>
-      <div class="pie">${variacion || diasAtendidos(d)}</div></div>
-    <div class="kpi"><div class="etiqueta">Promedio por día</div>
-      <div class="valor">${dec(r.promedio_dia)}</div>
-      <div class="pie">sobre ${diasAtendidos(d)}</div></div>
-    <div class="kpi"><div class="etiqueta">Solucionadas</div>
-      <div class="valor">${pct(r.pct_primer_contacto)}</div>
-      <div class="pie">${num(r.resueltas)} resueltas en el momento</div></div>
-    <div class="kpi"><div class="etiqueta">Sin solucionar</div>
-      <div class="valor">${num(r.pendientes)}</div>
-      <div class="pie">${pct(r.pct_pendientes)} del total</div></div>`;
+  $('kpis').innerHTML = kpisHTML(d);
+  $('resumen-escrito').innerHTML = resumenHTML(d);
+  $('cambios').innerHTML = cambiosHTML(d);
+  const pa = d.resumen.periodo_anterior;
+  $('sub-cambios').innerHTML = pa
+    ? `los motivos con más diferencia contra el ${fechaLarga(pa.desde)} al ${fechaLarga(pa.hasta)}`
+      + diasDistintos(d)
+      + '<span class="no-imprimir"> · tocá uno para ver sus consultas</span>'
+    : 'los motivos con más diferencia contra el período anterior';
 
   // Según el largo del período, la serie viene por día, por semana o por mes.
   const gran = d.periodo.granularidad;
@@ -323,33 +336,26 @@ function pintar(d) {
     puntos: d.serie.map((s) => ({ x: s.fecha, y: s.total })),
   }], { alto: 250, etiquetaX });
 
-  // --- ranking por sector
-  barras($('g-sector'), d.por_sector.map((s) => ({
-    etiqueta: s.nombre, valor: s.total,
-    detalle: `${pct(s.pct)} del total · ${pct(s.pct_primer_contacto)} al 1er contacto`,
-  })));
-
-  // --- composicion por resultado: la leyenda solo nombra lo que aparece
+  // --- sectores: cuánto recibe cada uno y, en la misma barra, qué parte se
+  // resolvió. Antes eran dos gráficos y una tabla con los mismos totales.
+  // Tocar una parte de la barra lleva a esas consultas.
   const p = paleta();
-  // El resto de las consultas va primero y lo solucionado cierra la barra en
-  // verde: se lee de un vistazo cuánto se resolvió en el momento.
-  const NOMBRE_PARTE = { pendiente: 'Otros', derivada: 'Derivada', reclamo: 'Reclamo generado', resuelta: 'Solucionadas' };
-  const partesDe = (s) => [
-    { estado: 'pendiente', valor: s.pendientes },
-    { estado: 'derivada', valor: s.derivadas },
-    { estado: 'reclamo', valor: s.reclamos },
-    { estado: 'resuelta', valor: s.total - s.derivadas - s.pendientes - s.reclamos },
-  ].map((x) => ({ ...x, nombre: NOMBRE_PARTE[x.estado], color: p.estado[x.estado] }));
-
-  const usados = new Set();
-  for (const s of d.por_sector) for (const x of partesDe(s)) if (x.valor) usados.add(x.estado);
-  apiladas($('g-estado-sector'), d.por_sector.map((s) => ({ etiqueta: s.nombre, partes: partesDe(s) })),
-    { leyenda: partesDe(d.por_sector[0] || { total: 0, derivadas: 0, pendientes: 0, reclamos: 0 })
-      .filter((x) => usados.has(x.estado)) });
+  const nota = (fila) => (comparable ? textoVariacion(fila.total, fila.anterior || 0) : '');
+  apiladas($('g-estado-sector'), d.por_sector.map((s) => ({
+    id: s.id,
+    etiqueta: s.nombre,
+    detalle: `${pct(s.pct)} del total${comparable ? ` · antes ${num(s.anterior || 0)} (${textoVariacion(s.total, s.anterior || 0)})` : ''}`,
+    nota: nota(s),
+    partes: partesResultado(s, p.estado),
+  })), {
+    leyenda: leyendaResultado(d.por_sector, p.estado),
+    alClic: (fila, parte) => irAConsultas({ sector_id: fila.id, estado: parte.estado }),
+  });
+  $('sub-sector').innerHTML = `cuánto recibe cada uno y qué parte se resolvió en el momento${
+    comparable ? ' · al lado, el cambio contra el período anterior' : ''}`
+    + '<span class="no-imprimir"> · tocá una barra para ver esas consultas</span>';
 
   // --- motivos: todos, con el mismo corte por resultado que los sectores
-  const usadosMotivo = new Set();
-  for (const m of d.por_motivo) for (const x of partesDe(m)) if (x.valor) usadosMotivo.add(x.estado);
   // Dos sectores pueden tener un motivo con el mismo nombre —"Reclamos" está
   // en TIC y en mesa de informes—. Al que se repite se le agrega el sector,
   // que si no aparecen dos renglones iguales y no se sabe cuál es cuál.
@@ -360,13 +366,15 @@ function pintar(d) {
     vistos.add(m.nombre);
   }
   apiladas($('g-motivos'), d.por_motivo.map((m) => ({
+    id: m.id,
     etiqueta: repetidos.has(m.nombre) && m.sector ? `${m.nombre} (${m.sector})` : m.nombre,
-    detalle: m.sector || '',
-    partes: partesDe(m),
+    detalle: `${m.sector || ''}${comparable ? ` · antes ${num(m.anterior || 0)}` : ''}`,
+    nota: nota(m),
+    partes: partesResultado(m, p.estado),
   })), {
     maxEtiqueta: 38,
-    leyenda: partesDe(d.por_motivo[0] || { total: 0, derivadas: 0, pendientes: 0, reclamos: 0 })
-      .filter((x) => usadosMotivo.has(x.estado)),
+    leyenda: leyendaResultado(d.por_motivo, p.estado),
+    alClic: (fila, parte) => irAConsultas({ motivo_id: fila.id, estado: parte.estado }),
   });
   $('sub-motivos').textContent = d.por_motivo.length
     ? `los ${d.por_motivo.length} motivos con consultas en el período · lo verde se resolvió en el momento`
@@ -383,25 +391,15 @@ function pintar(d) {
   const fechas = d.serie.map((s) => s.fecha);
   const seriesSector = [...new Set(d.serie_sector.map((s) => s.sector_id))].map((id) => {
     const mapa = new Map(d.serie_sector.filter((s) => s.sector_id === id).map((s) => [s.fecha, s.total]));
-    return { nombre: porId.get(id) || `Sector ${id}`, puntos: fechas.map((f) => ({ x: f, y: mapa.get(f) || 0 })) };
+    return { nombre: porId.get(id) || `Sector ${id}`, puntos: fechas.map((f) => ({ x: f, y: mapa.has(f) ? mapa.get(f) : 0 })) };
   });
   multiplos($('g-sector-tiempo'), seriesSector, { etiquetaX });
 
   // --- tablas (misma informacion que los graficos, en texto)
-  $('t-sector').innerHTML = `
-    <table>
-      <thead><tr><th>Sector</th><th class="num">Consultas</th><th class="num">%</th>
-        <th class="num">Solucionadas</th><th class="num">Sin solucionar</th></tr></thead>
-      <tbody>${d.por_sector.map((s) => `
-        <tr><td>${escapar(s.nombre)}</td>
-            <td class="num">${num(s.total)}</td>
-            <td class="num">${pct(s.pct)}</td>
-            <td class="num">${pct(s.pct_primer_contacto)}</td>
-            <td class="num">${num(s.pendientes)}</td>
-            </tr>`).join('')
-    || '<tr><td colspan="6" class="vacio">Sin datos</td></tr>'}
-      </tbody>
-    </table>`;
+  $('t-sector').innerHTML = tablaSectoresHTML(d);
+  enlazarIrAConsultas($('t-sector'), irAConsultas);
+  enlazarIrAConsultas($('kpis'), irAConsultas);
+  enlazarIrAConsultas($('cambios'), irAConsultas);
 
   $('t-operador').innerHTML = `
     <table>

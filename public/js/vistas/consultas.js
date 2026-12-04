@@ -63,6 +63,25 @@ let catalogos, usuario, filtros, offset = 0, total = 0;
 const elegidas = new Set();
 
 
+/**
+ * Desde Estadísticas se puede llegar con un motivo elegido (se tocó su barra
+ * o su renglón en "Qué cambió"). Los filtros de arriba no tienen selector de
+ * motivo, así que se avisa acá cuál es, con la forma de sacarlo.
+ */
+function avisarMotivo() {
+  if (!filtros.motivo_id) return;
+  const m = (catalogos.motivos || []).find((x) => String(x.id) === String(filtros.motivo_id));
+  const s = m && (catalogos.sectores || []).find((x) => x.id === m.sector_id);
+  const linea = document.createElement('div');
+  linea.className = 'fila';
+  linea.style.cssText = 'margin-top:.5rem;align-items:center;gap:.5rem';
+  linea.innerHTML = `<span class="chip">Solo el motivo <b>${escapar(m ? m.nombre : `#${filtros.motivo_id}`)}</b>${
+    s ? ` · ${escapar(s.nombre)}` : ''}</span>
+    <button type="button" class="chico" id="quitar-motivo">Quitar</button>`;
+  $('filtros').appendChild(linea);
+  $('quitar-motivo').onclick = () => escribirFiltros({ ...filtros, motivo_id: '' });
+}
+
 export async function iniciar(ctx) {
   // Las tres en paralelo: en la nube cada una es una ida y vuelta, y hacerlas
   // en fila se notaba al cambiar de pantalla.
@@ -71,6 +90,7 @@ export async function iniciar(ctx) {
   $('buscar').value = filtros.q || '';
 
   montarFiltros($('filtros'), catalogos, filtros, (nuevos) => escribirFiltros({ ...nuevos, q: filtros.q }));
+  avisarMotivo();
   $('btn-buscar').onclick = () => escribirFiltros({ ...filtros, q: $('buscar').value });
   $('buscar').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-buscar').click(); });
   $('btn-export').href = `/api/consultas/export?${qs(filtros)}`;

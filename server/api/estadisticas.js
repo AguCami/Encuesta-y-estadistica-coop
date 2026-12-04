@@ -14,10 +14,16 @@ function diasEntre(desde, hasta) {
 }
 
 /**
- * Arma la serie con el paso que corresponda (día, semana o mes) y sin huecos:
- * los períodos sin consultas valen cero, para que la línea no mienta.
+ * Arma la serie con el paso que corresponda (día, semana o mes), con un punto
+ * por cada período del calendario.
+ *
+ * Un período en que no se atendió nadie (un domingo, un feriado) vale null y
+ * no cero: la línea queda cortada ahí en vez de caer a un pozo que parece un
+ * día sin llamadas. Es el mismo criterio de los promedios, que tampoco cuentan
+ * esos días. `atendidos` dice qué períodos tuvieron atención; sin él, lo que
+ * no tiene consultas cuenta como sin atención.
  */
-function serieCompleta(desde, hasta, filas, gran) {
+function serieCompleta(desde, hasta, filas, gran, atendidos = null) {
   const acum = new Map();
   for (const f of filas) {
     const k = inicioPeriodo(f.fecha, gran);
@@ -26,10 +32,14 @@ function serieCompleta(desde, hasta, filas, gran) {
   const salida = [];
   const fin = inicioPeriodo(hasta, gran);
   for (let d = inicioPeriodo(desde, gran); d <= fin; d = siguientePeriodo(d, gran)) {
-    salida.push({ fecha: d, total: acum.get(d) || 0 });
+    const hubo = atendidos ? atendidos.has(d) : acum.has(d);
+    salida.push({ fecha: d, total: hubo ? (acum.get(d) || 0) : null });
   }
   return salida;
 }
+
+/** Variación porcentual; null si antes no hubo nada con qué comparar. */
+const variacion = (ahora, antes) => (antes ? redondear(((ahora - antes) / antes) * 100, 1) : null);
 
 /** Estadistica general del periodo, con el mismo filtro que usa el listado. */
 const general = requiere('admin', async ({ res, query }) => {
@@ -56,14 +66,31 @@ const general = requiere('admin', async ({ res, query }) => {
   // daba un promedio mas bajo que lo que entra un dia de trabajo real.
   const diasConAtencion = resumen.dias_con_atencion || 0;
 
-  // Periodo inmediatamente anterior de igual longitud, para la variacion.
+  // Periodo inmediatamente anterior de igual longitud, para la variacion: el
+  // total y tambien sector por sector y motivo por motivo, que es donde se ve
+  // que cambio.
   const anterior = await (async () => {
     const hastaPrev = sumarDias(f.desde, -1);
     const desdePrev = sumarDias(hastaPrev, -(dias - 1));
     const q2 = { ...query, desde: desdePrev, hasta: hastaPrev };
     const f2 = filtroConsultas(q2);
-    const previo = await get(`SELECT COUNT(*) AS n FROM consultas c WHERE ${f2.sql}`, f2.params);
-    return { desde: desdePrev, hasta: hastaPrev, total: previo.n };
+    const previo = await get(`SELECT COUNT(*) AS n, COUNT(DISTINCT c.fecha) AS dias
+      FROM consultas c WHERE ${f2.sql}`, f2.params);
+    const sectores = await all(`SELECT c.sector_id AS id, COUNT(*) AS total FROM consultas c
+      WHERE ${f2.sql} AND c.sector_id IS NOT NULL GROUP BY c.sector_id`, f2.params);
+    const motivos = await all(`
+      SELECT m.id, m.nombre, s.nombre AS sector, COUNT(*) AS total
+        FROM consultas c JOIN motivos m ON m.id = c.motivo_id
+        LEFT JOIN sectores s ON s.id = m.sector_id
+       WHERE ${f2.sql} GROUP BY m.id`, f2.params);
+    return {
+      desde: desdePrev,
+      hasta: hastaPrev,
+      total: previo.n,
+      dias: previo.dias || 0,
+      sectores: new Map(sectores.map((x) => [x.id, x.total])),
+      motivos,
+    };
   })();
 
   const porSector = await all(`
@@ -118,9 +145,15 @@ const general = requiere('admin', async ({ res, query }) => {
      WHERE ${W} GROUP BY l.id ORDER BY total DESC LIMIT 12`, P);
 
   const gran = granularidad(dias);
+  // Qué días (o semanas, o meses) tuvieron atención, mirando todas las
+  // consultas y no solo las del filtro: si se filtra un sector y ese día no
+  // tuvo ninguna, el día se atendió igual y vale cero, no hueco.
+  const atendidos = new Set((await all(`
+    SELECT DISTINCT c.fecha FROM consultas c WHERE c.fecha BETWEEN ? AND ?`, [f.desde, f.hasta]))
+    .map((x) => inicioPeriodo(x.fecha, gran)));
   const serie = serieCompleta(f.desde, f.hasta, await all(`
     SELECT c.fecha, COUNT(*) AS total
-      FROM consultas c WHERE ${W} GROUP BY c.fecha ORDER BY c.fecha`, P), gran);
+      FROM consultas c WHERE ${W} GROUP BY c.fecha ORDER BY c.fecha`, P), gran, atendidos);
 
   const heat = await all(`
     SELECT c.dow, c.hora, COUNT(*) AS total
@@ -144,7 +177,7 @@ const general = requiere('admin', async ({ res, query }) => {
        GROUP BY c.sector_id, c.fecha ORDER BY c.fecha`, [...P, ...topSectores]);
     // Cada sector con el mismo paso y los mismos períodos que la serie general.
     for (const sid of topSectores) {
-      for (const punto of serieCompleta(f.desde, f.hasta, crudo.filter((x) => x.sector_id === sid), gran)) {
+      for (const punto of serieCompleta(f.desde, f.hasta, crudo.filter((x) => x.sector_id === sid), gran, atendidos)) {
         serieSector.push({ sector_id: sid, ...punto });
       }
     }
@@ -176,18 +209,27 @@ const general = requiere('admin', async ({ res, query }) => {
       duracion_prom_min: resumen.con_duracion ? redondear(resumen.duracion_total / resumen.con_duracion / 60, 1) : null,
       socios_distintos: resumen.socios || 0,
       anterior: anterior.total,
-      variacion_pct: anterior.total ? redondear(((total - anterior.total) / anterior.total) * 100, 1) : null,
-      periodo_anterior: { desde: anterior.desde, hasta: anterior.hasta },
+      variacion_pct: variacion(total, anterior.total),
+      periodo_anterior: { desde: anterior.desde, hasta: anterior.hasta, dias_con_atencion: anterior.dias },
       satisfaccion: redondear(resumenEncuestas.satisfaccion, 2),
       encuestas_respondidas: resumenEncuestas.respondidas || 0,
     },
     por_sector: porSector.map((s) => ({
       ...s,
+      anterior: anterior.sectores.get(s.id) || 0,
+      variacion_pct: variacion(s.total, anterior.sectores.get(s.id) || 0),
       pct: total ? redondear((s.total / total) * 100, 1) : 0,
       pct_primer_contacto: s.total ? redondear((s.primer_contacto / s.total) * 100, 1) : null,
       duracion_prom_min: s.con_duracion ? redondear(s.duracion_total / s.con_duracion / 60, 1) : null,
     })),
-    por_motivo: porMotivo,
+    por_motivo: porMotivo.map((m) => {
+      const antes = (anterior.motivos.find((x) => x.id === m.id) || {}).total || 0;
+      return { ...m, anterior: antes, variacion_pct: variacion(m.total, antes) };
+    }),
+    // Los que tuvieron consultas antes y ninguna ahora: tambien son un cambio.
+    motivos_sin_consultas: anterior.motivos
+      .filter((x) => !porMotivo.some((m) => m.id === x.id))
+      .map((x) => ({ id: x.id, nombre: x.nombre, sector: x.sector, total: 0, anterior: x.total, variacion_pct: -100 })),
     por_canal: porCanal,
     por_estado: porEstado,
     por_puesto: porPuesto,

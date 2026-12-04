@@ -205,6 +205,7 @@ body.sin-ingresar .pie-demo { display: none !important; }
 <main class="pantalla" id="p-consultas">
   <h1>Consultas registradas</h1>
   <div class="tarjeta filtros" id="c-filtros"></div>
+  <div class="fila oculto" id="c-desde-panel" style="margin-top:.5rem;align-items:center;gap:.5rem"></div>
 
   <section class="tarjeta" style="margin-top:1rem">
     <header>
@@ -227,20 +228,24 @@ body.sin-ingresar .pie-demo { display: none !important; }
   <div class="kpis" id="kpis" style="margin:1rem 0"></div>
 
   <section class="tarjeta">
+    <header><h2>En pocas palabras</h2><p>lo principal del período</p></header>
+    <div id="resumen-escrito"></div>
+  </section>
+
+  <section class="tarjeta" style="margin-top:1rem">
     <header><h2 id="titulo-evolucion">Evolución diaria</h2><p id="sub-evolucion"></p></header>
     <div id="g-evolucion"></div>
   </section>
 
-  <div class="grilla g2" style="margin-top:1rem">
-    <section class="tarjeta">
-      <header><h2>Consultas por sector</h2><p>quién recibe la demanda</p></header>
-      <div id="g-sector"></div>
-    </section>
-    <section class="tarjeta">
-      <header><h2>Resultado por sector</h2><p>qué parte se resolvió en el momento</p></header>
-      <div id="g-estado-sector"></div>
-    </section>
-  </div>
+  <section class="tarjeta" style="margin-top:1rem">
+    <header><h2>Qué cambió</h2><p id="sub-cambios">los motivos con más diferencia contra el período anterior</p></header>
+    <div id="cambios"></div>
+  </section>
+
+  <section class="tarjeta" style="margin-top:1rem">
+    <header><h2>Consultas por sector</h2><p id="sub-sector">cuánto recibe cada uno y qué parte se resolvió en el momento</p></header>
+    <div id="g-estado-sector"></div>
+  </section>
 
   <section class="tarjeta" style="margin-top:1rem">
     <header><h2>Motivos consultados</h2><p id="sub-motivos">qué se pregunta y qué parte se resolvió en el momento</p></header>
@@ -291,6 +296,8 @@ body.sin-ingresar .pie-demo { display: none !important; }
 /*{{CHARTS}}*/
 
 /*{{BOTONERA}}*/
+
+/*{{PANEL_COMUN}}*/
 
 /*{{DATOS_INFO}}*/
 
