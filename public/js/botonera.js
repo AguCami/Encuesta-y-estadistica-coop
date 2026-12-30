@@ -36,7 +36,26 @@ function colorDeSector(todos, id) {
   return `var(--s${(i % COLORES_SECTOR) + 1})`;
 }
 
-function fichaHTML(motivo, { hoy, sector, color, buscable }) {
+const colorNumero = (i) => `var(--s${(i % COLORES_SECTOR) + 1})`;
+
+/**
+ * De qué toma el color cada botón del tablero.
+ *
+ * Con varios sectores, del sector: es lo que agrupa las columnas, y el botón
+ * de "Los que más usás" queda del mismo color que su columna.
+ *
+ * Con uno solo (mesa de informes tiene todo en un grupo) el color del sector
+ * no distingue nada, porque sería el mismo en los quince botones. Ahí pasa a
+ * ser del motivo, que es lo único que hay para diferenciar: la mano va al
+ * color y no al renglón.
+ */
+function colorDeFicha(conMotivos, delPuesto, todosSectores) {
+  if (conMotivos.length !== 1) return (m) => colorDeSector(todosSectores, m.sector_id);
+  const posicion = new Map(delPuesto.map((m, i) => [m.id, i]));
+  return (m) => colorNumero(posicion.get(m.id) ?? 0);
+}
+
+function fichaHTML(motivo, { hoy, sector, color, buscable, mostrarSector }) {
   // El texto de búsqueda lleva también el sector: "info pagos" encuentra la
   // Información de Pagos y no la de Cortes.
   const buscar = buscable && sector
@@ -46,7 +65,7 @@ function fichaHTML(motivo, { hoy, sector, color, buscable }) {
   return `
     <button type="button" class="ficha" data-motivo="${motivo.id}" style="--color-sector:${color}"${buscar}>
       <span class="titulo">${escaparBotonera(motivo.nombre)}</span>
-      ${sector && !buscable ? `<span class="de-sector">${escaparBotonera(sector.nombre)}</span>` : ''}
+      ${sector && !buscable && mostrarSector ? `<span class="de-sector">${escaparBotonera(sector.nombre)}</span>` : ''}
       <span class="veces${hoy ? '' : ' oculto'}" data-veces="${motivo.id}">${hoy} hoy</span>
     </button>`;
 }
@@ -66,11 +85,17 @@ export function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyP
   const porId = new Map(sectores.map((s) => [s.id, s]));
   const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
   const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  const color = colorDeFicha(conMotivos, delPuesto, todosSectores);
+  // De qué sector es cada frecuente solo vale decirlo si hay más de uno. Con
+  // uno solo los nueve botones repetían el mismo nombre debajo, cortado por la
+  // mitad ("Mesa de infor…"), diciendo algo que ya dice el título del tablero.
+  const mostrarSector = conMotivos.length > 1;
   const opciones = (m, buscable) => ({
     hoy: hoyPorMotivo[m.id] || 0,
     sector: porId.get(m.sector_id),
-    color: colorDeSector(todosSectores, m.sector_id),
+    color: color(m),
     buscable,
+    mostrarSector,
   });
 
   // Los frecuentes solo valen la pena si el tablero no entra de un vistazo.

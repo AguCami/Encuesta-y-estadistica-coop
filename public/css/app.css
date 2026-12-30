@@ -463,13 +463,26 @@ dialog .pie { padding: .7rem 1rem; border-top: 1px solid var(--border); display:
 .caja-frecuentes { margin-top: .8rem; padding: .7rem .7rem .75rem; }
 .caja-frecuentes > header { margin-bottom: .55rem; }
 .caja-frecuentes > header h2 { font-size: .95rem; margin: 0; }
-.botonera.destacada { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .4rem; }
-/* En una pantalla ancha los nueve van en una sola fila. */
-@media (min-width: 1100px) {
+.botonera.destacada { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .4rem; }
+/*
+ * En una pantalla ancha los nueve van en una sola fila. Recién desde 1500px:
+ * forzar nueve columnas antes dejaba cada una en unos 115px, y ahí un nombre
+ * de tres palabras ("Red Bienestar Cooperativo") no entra ni en dos renglones.
+ * Más angosto que eso se acomodan solos y pasan a dos filas, que es preferible
+ * a cortarles el nombre.
+ */
+@media (min-width: 1500px) {
   .botonera.destacada { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 }
+/*
+ * El nombre entero, partido en dos renglones si hace falta. Antes iba en uno
+ * solo y se cortaba con puntos suspensivos, y "Reclamos intern…" al lado de
+ * "Reclamos" obligaba a adivinar cuál era cuál: en un tablero que se toca sin
+ * leer dos veces, eso es justo lo que no puede pasar.
+ */
 .botonera.destacada .ficha .titulo {
-  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 100%; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .botonera.destacada .ficha .veces { right: .4rem; bottom: .3rem; }
 .botonera.destacada .ficha:has(.veces:not(.oculto)) .de-sector { padding-right: 2.4rem; }
