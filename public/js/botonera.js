@@ -85,11 +85,12 @@ export function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyP
   const porId = new Map(sectores.map((s) => [s.id, s]));
   const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
   const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  const unSolo = conMotivos.length === 1;
   const color = colorDeFicha(conMotivos, delPuesto, todosSectores);
   // De qué sector es cada frecuente solo vale decirlo si hay más de uno. Con
   // uno solo los nueve botones repetían el mismo nombre debajo, cortado por la
   // mitad ("Mesa de infor…"), diciendo algo que ya dice el título del tablero.
-  const mostrarSector = conMotivos.length > 1;
+  const mostrarSector = !unSolo;
   const opciones = (m, buscable) => ({
     hoy: hoyPorMotivo[m.id] || 0,
     sector: porId.get(m.sector_id),
@@ -108,9 +109,12 @@ export function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyP
   return {
     hayMotivos: conMotivos.length > 0,
     mostrarFrecuentes: listaFrecuentes.length > 0,
+    // Para que "Los que más usás" se pinte igual que el tablero: es el mismo
+    // motivo en dos lugares y tiene que verse igual en los dos.
+    coloresPropios: unSolo,
     frecuentes: listaFrecuentes.map((m) => fichaHTML(m, opciones(m, false))).join(''),
     sectores: conMotivos.map((s) => `
-      <section class="tarjeta sector-columna" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
+      <section class="tarjeta sector-columna${unSolo ? ' colores-propios' : ''}" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
         <header><h2 title="${escaparBotonera(s.detalle || '')}">${escaparBotonera(s.nombre)}</h2></header>
         <div class="botonera">
           ${delPuesto.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m, opciones(m, true))).join('')}

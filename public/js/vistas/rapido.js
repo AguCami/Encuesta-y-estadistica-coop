@@ -275,6 +275,7 @@ function pintarTablero() {
   });
   $('sin-datos').classList.toggle('oculto', t.hayMotivos);
   $('caja-frecuentes').classList.toggle('oculto', !t.mostrarFrecuentes);
+  $('caja-frecuentes').classList.toggle('colores-propios', t.coloresPropios);
   $('frecuentes').innerHTML = t.frecuentes;
   $('sectores').innerHTML = t.sectores;
   enlazarFichas($('frecuentes'));

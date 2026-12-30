@@ -447,6 +447,22 @@ dialog .pie { padding: .7rem 1rem; border-top: 1px solid var(--border); display:
   grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .3rem;
 }
 
+/*
+ * Con un solo sector (mesa de informes) cada botón tiene su color: se ve en
+ * el borde y en un fondo suave, que es lo que los distingue de un vistazo.
+ * El cuadradito del título sobra: no hay otro sector con qué compararlo.
+ */
+.colores-propios .ficha {
+  background: color-mix(in srgb, var(--color-sector) 11%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--color-sector) 35%, var(--axis));
+  border-left-color: var(--color-sector);
+}
+.colores-propios .ficha:hover {
+  background: color-mix(in srgb, var(--color-sector) 20%, var(--surface-1));
+  border-color: var(--color-sector);
+}
+.tablero-sectores .colores-propios h2::before { display: none; }
+
 /* Cada botón lleva el color de su sector en el borde izquierdo. */
 .ficha { border-left: 4px solid var(--color-sector, var(--axis)); }
 .ficha:hover { border-left-color: var(--color-sector, var(--s1)); }
@@ -1343,6 +1359,21 @@ function tramos(puntos, px, py) {
 }
 
 /**
+ * Los puentes entre tramos: del último punto de uno al primero del siguiente.
+ * Se dibujan punteados y sin relleno, para que la línea se pueda seguir de
+ * punta a punta sin hacer creer que esos días hubo cero consultas.
+ */
+function puentes(partes) {
+  const salida = [];
+  for (let i = 1; i < partes.length; i++) {
+    const a = partes[i - 1][partes[i - 1].length - 1];
+    const b = partes[i][0];
+    salida.push(`M${a[0]},${a[1]} L${b[0]},${b[1]}`);
+  }
+  return salida;
+}
+
+/**
  * Cuántas divisiones lleva el eje para que los números queden redondos:
  * con un tope de 25, cinco divisiones de 5 y no cuatro de 6,25.
  */
@@ -1549,17 +1580,24 @@ function lineas(cont, series, opciones = {}) {
       const color = s.color || p.series[si % 8];
       const partes = tramos(s.puntos, px, py);
       const puntos = partes.flat();
+      for (const d of puentes(partes)) {
+        svg.appendChild(el('path', {
+          d, fill: 'none', stroke: color, 'stroke-width': 1.5, 'stroke-dasharray': '3 4', opacity: .55,
+        }));
+      }
+      // El relleno va de punta a punta, también debajo de lo punteado: cortado
+      // en pedazos se leía como manchas sueltas y no como una sola evolución.
+      if (series.length === 1 && puntos.length) {
+        const area = `M${puntos[0][0]},${py(minYv)} ` + puntos.map(([x, y]) => `L${x},${y}`).join(' ')
+          + ` L${puntos[puntos.length - 1][0]},${py(minYv)} Z`;
+        svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
+      }
       for (const tramo of partes) {
-        if (series.length === 1) {
-          const area = `M${tramo[0][0]},${py(minYv)} ` + tramo.map(([x, y]) => `L${x},${y}`).join(' ')
-            + ` L${tramo[tramo.length - 1][0]},${py(minYv)} Z`;
-          svg.appendChild(el('path', { d: area, fill: color, opacity: .10 }));
-        }
         svg.appendChild(el('path', {
           d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
           fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
         }));
-        // Un día suelto entre dos sin atención no forma línea: se marca con un punto.
+        // Un día suelto entre dos sin atención no forma tramo: se marca con un punto.
         if (tramo.length === 1 && n > 14) {
           svg.appendChild(el('circle', { cx: tramo[0][0], cy: tramo[0][1], r: 2.5, fill: color }));
         }
@@ -1662,11 +1700,20 @@ function multiplos(cont, series, opciones = {}) {
       svg.appendChild(el('line', {
         x1: m.left, x2: m.left + w, y1: py(0), y2: py(0), stroke: p.grid, 'stroke-width': 1,
       }));
-      for (const tramo of tramos(s.puntos, px, py)) {
+      const partesM = tramos(s.puntos, px, py);
+      for (const d of puentes(partesM)) {
         svg.appendChild(el('path', {
-          d: `M${tramo[0][0]},${py(0)} ${tramo.map(([x, y]) => `L${x},${y}`).join(' ')} L${tramo[tramo.length - 1][0]},${py(0)} Z`,
+          d, fill: 'none', stroke: color, 'stroke-width': 1.25, 'stroke-dasharray': '2 3', opacity: .55,
+        }));
+      }
+      const todosM = partesM.flat();
+      if (todosM.length) {
+        svg.appendChild(el('path', {
+          d: `M${todosM[0][0]},${py(0)} ${todosM.map(([x, y]) => `L${x},${y}`).join(' ')} L${todosM[todosM.length - 1][0]},${py(0)} Z`,
           fill: color, opacity: .12,
         }));
+      }
+      for (const tramo of partesM) {
         svg.appendChild(el('path', {
           d: `M${tramo.map(([x, y]) => `${x},${y}`).join(' L')}`,
           fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round',
@@ -1914,11 +1961,12 @@ function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyPorMotiv
   const porId = new Map(sectores.map((s) => [s.id, s]));
   const delPuesto = ordenarMotivos(motivos.filter((m) => porId.has(m.sector_id)));
   const conMotivos = sectores.filter((s) => delPuesto.some((m) => m.sector_id === s.id));
+  const unSolo = conMotivos.length === 1;
   const color = colorDeFicha(conMotivos, delPuesto, todosSectores);
   // De qué sector es cada frecuente solo vale decirlo si hay más de uno. Con
   // uno solo los nueve botones repetían el mismo nombre debajo, cortado por la
   // mitad ("Mesa de infor…"), diciendo algo que ya dice el título del tablero.
-  const mostrarSector = conMotivos.length > 1;
+  const mostrarSector = !unSolo;
   const opciones = (m, buscable) => ({
     hoy: hoyPorMotivo[m.id] || 0,
     sector: porId.get(m.sector_id),
@@ -1937,9 +1985,12 @@ function tableroHTML({ sectores, todosSectores, motivos, frecuentes, hoyPorMotiv
   return {
     hayMotivos: conMotivos.length > 0,
     mostrarFrecuentes: listaFrecuentes.length > 0,
+    // Para que "Los que más usás" se pinte igual que el tablero: es el mismo
+    // motivo en dos lugares y tiene que verse igual en los dos.
+    coloresPropios: unSolo,
     frecuentes: listaFrecuentes.map((m) => fichaHTML(m, opciones(m, false))).join(''),
     sectores: conMotivos.map((s) => `
-      <section class="tarjeta sector-columna" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
+      <section class="tarjeta sector-columna${unSolo ? ' colores-propios' : ''}" style="--color-sector:${colorDeSector(todosSectores, s.id)}">
         <header><h2 title="${escaparBotonera(s.detalle || '')}">${escaparBotonera(s.nombre)}</h2></header>
         <div class="botonera">
           ${delPuesto.filter((m) => m.sector_id === s.id).map((m) => fichaHTML(m, opciones(m, true))).join('')}
@@ -2094,6 +2145,19 @@ function diasDistintos(d) {
   const ahora = d.periodo.dias_con_atencion;
   if (!pa || pa.dias_con_atencion === undefined || pa.dias_con_atencion === ahora) return '';
   return ` (${ahora} día${ahora === 1 ? '' : 's'} con atención contra ${pa.dias_con_atencion})`;
+}
+
+/**
+ * El subtítulo de la evolución: el período y, si hay días sin atención en el
+ * medio, qué es la parte punteada de la línea.
+ */
+function subtituloEvolucion(d, fecha) {
+  const rango = `${fecha(d.periodo.desde)} — ${fecha(d.periodo.hasta)}`;
+  const sin = d.serie.filter((x) => x.total === null).length;
+  if (!sin) return rango;
+  const unidad = { dia: ['día', 'días'], semana: ['semana', 'semanas'], mes: ['mes', 'meses'] }[d.periodo.granularidad]
+    || ['día', 'días'];
+  return `${rango} · lo punteado cruza ${sin} ${sin === 1 ? unidad[0] : unidad[1]} sin atención, que no cuentan como cero`;
 }
 
 /** "+12%", "−30%" o "nuevo" si antes no hubo ninguna. */
@@ -4906,6 +4970,7 @@ function pintarRapido() {
     hoyPorMotivo: Object.fromEntries(MOTIVOS.map((m) => [m.id, hoyPorMotivo(m.id)])),
   });
   $('caja-frecuentes').classList.toggle('oculto', !t.mostrarFrecuentes);
+  $('caja-frecuentes').classList.toggle('colores-propios', t.coloresPropios);
   $('frecuentes').innerHTML = t.frecuentes;
   $('sectores').innerHTML = t.sectores;
 
@@ -5098,7 +5163,7 @@ function pintarPanel() {
   enlazarIrAConsultas($('kpis'), irAConsultas);
   enlazarIrAConsultas($('cambios'), irAConsultas);
 
-  $('sub-evolucion').textContent = `${fechaLarga(d.periodo.desde)} — ${fechaLarga(d.periodo.hasta)}`;
+  $('sub-evolucion').textContent = subtituloEvolucion(d, fechaLarga);
 
   const gran = d.periodo.granularidad;
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

@@ -32,6 +32,19 @@ export function diasDistintos(d) {
   return ` (${ahora} día${ahora === 1 ? '' : 's'} con atención contra ${pa.dias_con_atencion})`;
 }
 
+/**
+ * El subtítulo de la evolución: el período y, si hay días sin atención en el
+ * medio, qué es la parte punteada de la línea.
+ */
+export function subtituloEvolucion(d, fecha) {
+  const rango = `${fecha(d.periodo.desde)} — ${fecha(d.periodo.hasta)}`;
+  const sin = d.serie.filter((x) => x.total === null).length;
+  if (!sin) return rango;
+  const unidad = { dia: ['día', 'días'], semana: ['semana', 'semanas'], mes: ['mes', 'meses'] }[d.periodo.granularidad]
+    || ['día', 'días'];
+  return `${rango} · lo punteado cruza ${sin} ${sin === 1 ? unidad[0] : unidad[1]} sin atención, que no cuentan como cero`;
+}
+
 /** "+12%", "−30%" o "nuevo" si antes no hubo ninguna. */
 export function textoVariacion(ahora, antes) {
   if (!antes) return ahora ? 'nuevo' : '—';

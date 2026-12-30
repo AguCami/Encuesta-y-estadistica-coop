@@ -95,7 +95,7 @@ import {
 import { barras, apiladas, lineas, multiplos, calor, paleta, DIAS } from '/js/charts.js';
 import {
   kpisHTML, resumenHTML, cambiosHTML, tablaSectoresHTML, partesResultado, leyendaResultado,
-  textoVariacion, enlazarIrAConsultas, diasDistintos,
+  textoVariacion, enlazarIrAConsultas, diasDistintos, subtituloEvolucion,
 } from '/js/panel-comun.js';
 
 const $ = (id) => document.getElementById(id);
@@ -328,7 +328,7 @@ function pintar(d) {
 
   $('titulo-evolucion').textContent =
     gran === 'mes' ? 'Evolución mensual' : gran === 'semana' ? 'Evolución semanal' : 'Evolución diaria';
-  $('sub-evolucion').textContent = `${fechaLarga(d.periodo.desde)} — ${fechaLarga(d.periodo.hasta)}`;
+  $('sub-evolucion').textContent = subtituloEvolucion(d, fechaLarga);
 
   // --- evolucion (serie unica: sin leyenda, el titulo la nombra)
   lineas($('g-evolucion'), [{
